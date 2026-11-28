@@ -3,7 +3,9 @@
 // unanswered), who supports the account, and it keeps the custom list of answered fans complete.
 // Never print ids or errors: this log is public.
 import { createApi } from "./fan/api.mjs";
-import { justJoined, needsReply, newestPersonal, researchNeedsReply } from "./fan/chat.mjs";
+import { ignoreLiftDue, joinedAt, justJoined, needsReply, newestPersonal, researchNeedsReply, withIgnoreLift } from "./fan/chat.mjs";
+
+const IGNORE_LIFT_HOURS = 72;
 
 const { WORKER_URL, JOB_SECRET } = process.env;
 const headers = { "x-job-secret": JOB_SECRET, "Content-Type": "application/json" };
@@ -20,6 +22,7 @@ if (res.status === 404) {
   const allowed = new Set(ctx.allowed ?? []); // test mode: when set, only these fans are answered and listed
   const inScope = (fan) => !allowed.size || allowed.has(fan);
   const retry = new Set(ctx.retry);
+  const lifted = new Set(); // fans taken off "ignore" in this sweep
 
   result.candidates = [];
   // Creators we follow and chat with as a customer (owner, 4 Nov 2026): checked one by one.
@@ -41,16 +44,45 @@ if (res.status === 404) {
     const posted = await fetch(`${WORKER_URL}/sweep`, { method: "POST", headers, body: JSON.stringify(result) });
     console.log(`sweep posted: ${posted.status}, research only, ${result.candidates.length} waiting`);
   } else {
+  // Review, 28 Nov 2026: fans on "ignore" subscribed again, wrote within minutes and got no answer. One who subscribed, followed or
+  // came back in the last IGNORE_LIFT_HOURS and has had no personal message from her since comes off the list for one more try
+  // (at most once a week per fan, never the fans in ctx.noLift).
+  try {
+    if (ctx.ignoreListUuid) {
+      const never = new Set([...(ctx.excluded ?? []), ...(ctx.noLift ?? [])]);
+      const now = Date.now();
+      const back = (await api.listAllFans())
+        .filter((f) => f.lists.includes(ctx.ignoreListUuid) && f.lastByFan && now - f.lastAt < IGNORE_LIFT_HOURS * 3600_000 && !never.has(f.uuid) && inScope(f.uuid))
+        .slice(0, 10);
+      for (const f of back) {
+        const messages = await api.fetchMessages(f.uuid);
+        const joined = joinedAt(messages);
+        if (!joined || now - joined > IGNORE_LIFT_HOURS * 3600_000) continue;
+        const herSince = messages.some((m) => m.sender.uuid !== f.uuid && m.type === "SINGLE_RECIPIENT" && Date.parse(m.sentAt) > joined);
+        if (herSince) continue;
+        const notes = await api.getNotes(f.uuid).catch(() => null);
+        if (notes == null || !ignoreLiftDue(notes, now)) continue;
+        await api.removeFromList(ctx.ignoreListUuid, f.uuid);
+        await api.putNotes(f.uuid, withIgnoreLift(notes, "subscribed again", now)).catch(() => {});
+        lifted.add(f.uuid);
+      }
+      if (lifted.size) result.lifted = [...lifted];
+    }
+  } catch (err) {
+    result.error ??= `ignore lift: ${err.status ?? "failed"}`;
+  }
+  const ignoredNow = (fan, lists) => Boolean(ctx.ignoreListUuid) && lists.includes(ctx.ignoreListUuid) && !lifted.has(fan);
+
   try {
     const waiting = new Set(await api.listUnansweredFans());
     // Owner, 15 Nov 2026: also every chat with unread messages or the fan's last word, unless he is on "ignore".
     try {
-      for (const chat of await api.listWaitingChats()) if (!(ctx.ignoreListUuid && chat.lists.includes(ctx.ignoreListUuid))) waiting.add(chat.uuid);
+      for (const chat of await api.listWaitingChats()) if (!ignoredNow(chat.uuid, chat.lists)) waiting.add(chat.uuid);
     } catch {
       /* the not-answered filter above still covers the usual case */
     }
     for (const fan of waiting) {
-      if (skip.has(fan) || !inScope(fan)) continue;
+      if ((skip.has(fan) && !lifted.has(fan)) || !inScope(fan)) continue;
       const messages = await api.fetchMessages(fan);
       const newest = newestPersonal(messages);
       if (!newest || !needsReply([newest], fan)) continue;
@@ -86,7 +118,7 @@ if (res.status === 404) {
       .filter((f) => /^AUTOMATED_RE_?SUBSCRIBED/.test(f.lastType) && Date.now() - f.lastAt < 48 * 3600_000 && !excluded.has(f.uuid) && inScope(f.uuid) && !skip.has(f.uuid) && !(ctx.ignoreListUuid && f.lists.includes(ctx.ignoreListUuid)))
       .map((f) => ({ fan: f.uuid, at: f.lastAt }));
     if (ctx.usaListUuid) result.english = allFans.filter((f) => f.lists.includes(ctx.usaListUuid)).map((f) => f.uuid); // owner, 15 Nov 2026: English speakers have no quiet hours
-    if (ctx.ignoreListUuid) result.ignored = allFans.filter((f) => f.lists.includes(ctx.ignoreListUuid)).map((f) => f.uuid);
+    if (ctx.ignoreListUuid) result.ignored = allFans.filter((f) => ignoredNow(f.uuid, f.lists)).map((f) => f.uuid);
     // 16 Nov 2026: these two used to come after the test-list add below; the test list was gone (404 on every sweep), so the
     // add threw first and the ignore and English lists were never refreshed. Report them first, and treat a missing test list as non-fatal.
     const missing = allFans.filter((f) => !f.lists.includes(ctx.testListUuid) && !excluded.has(f.uuid) && inScope(f.uuid)).map((f) => f.uuid);

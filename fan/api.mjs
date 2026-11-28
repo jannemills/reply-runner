@@ -178,6 +178,10 @@ export function createApi(token, base = process.env.FAN_API_URL || "https://api.
         });
       }
     },
+    /** Takes one fan off a custom list (review, 28 Nov 2026: a fan on "ignore" who subscribes again gets one more try). */
+    async removeFromList(listUuid, userUuid) {
+      await call(`/chats/lists/custom/${listUuid}/members/${userUuid}`, { method: "DELETE" });
+    },
     /** Fans whose chat is marked unanswered. */
     listUnansweredFans: () => fansBy("filter=not_answered&filter=exclude_creators", 10),
     /** Every fan who has spent money, and every subscriber (free trials included). */

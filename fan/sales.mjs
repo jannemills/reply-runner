@@ -30,7 +30,27 @@ export const FORMAT_SWITCH_HOURS = 6;
 export const REOFFER_COOLDOWN_HOURS = 24;
 // Review after the 27 Nov fixes (11:14-18:05 UTC): a fan got 2 free photos within 12 minutes of a locked $5 pack he had not opened,
 // which teaches him to wait for free ones. No free photo while a paid offer from the last FREE_AFTER_UNBOUGHT_MINUTES is unopened.
-export const FREE_AFTER_UNBOUGHT_MINUTES = 30;
+export const FREE_AFTER_UNBOUGHT_MINUTES = 60;
+// Full review, 28 Nov 2026 (41 chats, 123 priced offers, 27 bought):
+// - one fan got 38 free photos in four days and bought twice, a free one after almost every price objection. At most this many free
+//   photo messages in 24 hours (a thank-you after a purchase or tip does not count).
+export const FREE_PER_DAY = 4;
+export const VIP_FREE_PER_DAY = 8;
+// - every unbought offer of the top current buyer was a step up minutes after he paid ($17 four minutes after $14, a $14 single after a
+//   $12 pack), a $16 single went out 46 s after a $14 one, and $20, $25, $30 in 47 minutes ended a $180 buyer. For this long after a
+//   purchase the next offer costs no more than what he just paid.
+export const POST_BUY_MINUTES = 30;
+// - the pause after two unbought offers was skipped for anyone who wrote in the last 15 minutes, so chatting fans got 6 and 8 unopened
+//   locks in a row. A fan who is writing gets one more (a third); after that the pause holds for him too unless he asks to see
+//   something, and from UNBOUGHT_HARD_STOP on only when he brings up paying.
+export const MAX_UNBOUGHT_LIVE_RUN = 3;
+export const UNBOUGHT_HARD_STOP = 5;
+// - fans on "ignore" subscribed again, wrote within minutes and got no answer. A new subscription or follow is a fresh start for this long.
+export const RETRY_AFTER_JOIN_DAYS = 3;
+
+// He says he is busy, at work or leaving (review, 28 Nov 2026: locks went out on "guests are arriving, later" and during a work shift).
+const BUSY = /\b(at work|working (?:now|rn|atm)|busy(?: now| rn| atm)?|talk (?:to (?:you|u) )?later|ttyl|brb|na poslu sam|na poslu|radim (?:sad|trenutno|jos|još)|zauzet\w*|kasnije (?:cemo|ćemo|se cujemo|se čujemo)|javim se|javicu se|javit cu se|dolaze mi gosti|gosti (?:mi )?(?:dolaze|stizu|stižu)|bin (?:bei|auf) der arbeit|bis sp[aä]ter|sono al lavoro|a dopo|estoy trabajando|luego hablamos|sunt la munca)\b/i;
+export const saysBusy = (fanText) => BUSY.test(String(fanText ?? "").normalize("NFC"));
 // fv-17 check, 28 Nov 2026 (owner yes, 29 Nov): a new $0 fan's very first paid offer went out at $6 and stayed locked, like the other
 // first offers above $5 in that link's chats. His first paid single ever is small, at most this; later offers are the model's call as before.
 export const FIRST_OFFER_MAX_USD = 5;
@@ -44,7 +64,16 @@ export const MIN_PACK_USD = 5;
 export const packsAllowed = (h) => Boolean(h.vip) || (h.bought ?? 0) > 0;
 
 /** Why a pack at this price may not go out (on top of photoRefusal), or null when it may. */
-export function packRefusal(h, priceUsd) {
+export function packRefusal(h, priceUsd, count = null, now = null) {
+  // Review, 28 Nov 2026: minutes after a purchase a pack costs no more than what he just paid (plus $1), and no more per photo.
+  const last = h.lastBought;
+  if (last && now != null && now - last.at < POST_BUY_MINUTES * 60_000 && last.count > 1) {
+    const ago = Math.max(1, Math.round((now - last.at) / 60_000));
+    if (priceUsd > last.usd + 1)
+      return `He bought a $${last.usd} pack ${ago} min ago. A step up right after he paid stays locked (it did every time): price this pack at $${last.usd + 1} or less.`;
+    if (count && priceUsd / count > last.usd / last.count + 0.01)
+      return `He paid $${last.usd} for ${last.count} photos ${ago} min ago. This pack costs more per photo: add photos or lower the price, so a photo costs him no more than before.`;
+  }
   if (h.vip) return null;
   if (!packsAllowed(h))
     return "He has not bought anything in this chat yet. No pack: packs of locked photos stay unopened for fans like him. Send one paid single instead (send_photo kind paid, small and easy, his own words as the caption).";
@@ -87,15 +116,65 @@ export const saysCannotPay = (fanText) => CANNOT_PAY.test(flat(fanText));
 
 const isAiRefurbished = (m) => /ai image/i.test(m.name ?? "");
 
+const describe = (m) => String(m?.description ?? m?.tags?.description ?? "").toLowerCase();
+
+/**
+ * How much a photo shows, read from the vault's own description: 0 dressed, 1 lingerie or underwear, 2 nude, 3 explicit; null when
+ * it has no description. Review, 28 Nov 2026: the tag list calls a tank-top photo "nudes", so a fan who asked for a nude paid $5 for
+ * a dressed one and wrote "you are not naked in any of them". The description is the better witness.
+ */
+export function photoLevel(m) {
+  const d = describe(m);
+  if (!d.trim()) return null;
+  if (/\b(vulva|vagina\w*|labia|genital\w*|pubic area|perineum)\b/.test(d)) return 3;
+  if (/\b(nude|naked|topless|nipples?|bare (breasts?|chest|buttocks|bottom))\b|\bbreasts? (?:are |is )?(?:fully |clearly |prominently |completely )?(?:visible|exposed|displayed|bare|on display)\b/.test(d)) return 2;
+  if (/\b(lingerie|underwear|bikini|thong|bra|panties|bodysuit|swimsuit|towel|bathrobe|robe|sheer|see-through|lace)\b/.test(d)) return 1;
+  return 0;
+}
+export const LEVEL_WORDS = ["dressed", "lingerie or underwear", "nude", "fully explicit"];
+
+/** A few true words on what a photo shows, for the model only (it words them itself): level, place, pose, face or not. */
+export function photoShows(m) {
+  const level = photoLevel(m);
+  if (level == null) return "";
+  const d = describe(m);
+  const first = (list) => (Array.isArray(list) && list.length && list[0] !== "none" ? String(list[0]).toLowerCase() : "");
+  const face = /\b(face|smil\w*|gaze|looking (?:directly )?(?:at|into|over)|eyes|expression|lips)\b/.test(d);
+  const focus = [/\b(buttocks|ass|bottom|from behind)\b/.test(d) ? "bum" : "", /\bbreasts?\b/.test(d) ? "breasts" : "", /\blegs?\b/.test(d) ? "legs" : ""].filter(Boolean);
+  return [LEVEL_WORDS[level], first(m?.tags?.setting), first(m?.tags?.position), face ? "face visible" : "no face", focus.length ? `shows ${focus.join(", ")}` : ""].filter(Boolean).join("; ");
+}
+
+// What he asked to see, as the English keywords the model passes, matched against the vault description.
+const REAR = "buttocks|\\bass\\b|bottom|from behind|rear";
+const CHEST = "breast|boobs|nipple|cleavage|chest";
+const WANT_WORDS = {
+  ass: REAR, bum: REAR, butt: REAR, behind: REAR, boobs: CHEST, breasts: CHEST, tits: CHEST, topless: CHEST,
+  face: "face|smil|gaze|looking (?:directly )?(?:at|into)|eyes|expression", front: "facing|front|towards the (?:camera|viewer)",
+  back: "\\bback\\b|from behind|over her shoulder", legs: "legs?\\b|thighs?", feet: "feet|foot|toes", wet: "\\bwet\\b|water|shower|fluid|lubrication|bath",
+  shower: "shower|bath|\\bwet\\b", lingerie: "lingerie|lace|underwear|thong|\\bbra\\b|panties", bikini: "bikini|swimsuit|beach|pool", thong: "thong|g-string",
+  bed: "\\bbed\\b|bedroom", kitchen: "kitchen", mirror: "mirror", selfie: "selfie|mirror|holding (?:a |her )?phone", standing: "standing|full[- ]body",
+  pussy: "vulva|vagina|labia|pubic", explicit: "vulva|vagina|labia|pubic", naked: "\\bnude\\b|naked", nude: "\\bnude\\b|naked",
+};
+const safeWord = (w) => w.replace(/[^a-z0-9 ]/g, "");
+/** How many of the wanted keywords a pool photo's description answers. */
+export function wantScore(p, wants) {
+  if (!p?.text || !wants?.length) return 0;
+  return wants.filter((w) => new RegExp(WANT_WORDS[w] ?? safeWord(w), "i").test(p.text)).length;
+}
+/** At most three plain English keywords from the model's `wants`. */
+export const cleanWants = (wants) =>
+  (Array.isArray(wants) ? wants : []).map((w) => String(w ?? "").toLowerCase().trim()).filter((w) => /^[a-z][a-z0-9 -]{1,20}$/.test(w)).slice(0, 3);
+
 /** Ready images from a vault folder, minus AI-refurbished files, posted media and media held for scheduled mass messages. */
 export function poolFrom(media, skip) {
   return media
     .filter((m) => m.status === "ready" && m.mediaType === "image" && !isAiRefurbished(m) && !skip.has(m.uuid))
-    .map((m) => ({
-      uuid: m.uuid,
-      createdAt: Date.parse(m.createdAt ?? "") || 0,
-      nude: [...(m.tags?.tags ?? []), ...(m.tags?.nsfwCategory ?? [])].some((t) => t.toLowerCase() === "nudes"),
-    }));
+    .map((m) => {
+      const level = photoLevel(m);
+      const tagged = [...(m.tags?.tags ?? []), ...(m.tags?.nsfwCategory ?? [])].some((t) => t.toLowerCase() === "nudes");
+      // The description decides when there is one; the tag list only for a photo that has none.
+      return { uuid: m.uuid, createdAt: Date.parse(m.createdAt ?? "") || 0, nude: level == null ? tagged : level >= 2, level, shows: photoShows(m), text: describe(m) };
+    });
 }
 
 /**
@@ -186,7 +265,7 @@ export function paidCandidates(pool, h, vip) {
 }
 
 /** A pack for one paid message: one random unseen free preview from "preview" (or "free" when "preview" is empty) plus `count` random unseen photos from "ppv". Null when too few are left. */
-export function pickPack(pool, h, count, nude, random, vip = false) {
+export function pickPack(pool, h, count, nude, random, vip = false, { wants = [], sets = [] } = {}) {
   const unseen = (list) => list.filter((p) => !h.seen.has(p.uuid));
   let rest = unseen(pool.ppv);
   // Owner deleted the "preview" folder (6 Nov 2026) and every pack was refused for every fan: an unseen free photo is the preview then.
@@ -199,6 +278,14 @@ export function pickPack(pool, h, count, nude, random, vip = false) {
   const neverOffered = rest.filter((p) => !h.offeredBefore.has(p.uuid));
   if (neverOffered.length >= count) rest = neverOffered;
   if (nude && rest.filter((p) => p.nude).length >= count) rest = rest.filter((p) => p.nude);
+  // What he asked to see first, when enough photos answer it (review, 28 Nov 2026: a buyer paid for a pack expecting one photo that was not in it).
+  const wanted = wants.length ? rest.filter((p) => wantScore(p, wants) > 0) : [];
+  if (wanted.length >= count) rest = wanted;
+  // Owner's vault folders "ppv 1", "ppv 2", ... (28 Nov 2026) are sets from one scene: a pack comes from one set when a set has enough left for him.
+  const whole = sets
+    .map((set) => rest.filter((p) => set.has(p.uuid)))
+    .filter((members) => members.length >= count);
+  if (whole.length) rest = whole[Math.floor(random() * whole.length)];
   const preview = previews[Math.floor(random() * previews.length)].uuid;
   const left = [...rest];
   const photos = [];
@@ -210,11 +297,17 @@ export function pickPack(pool, h, count, nude, random, vip = false) {
 export function salesHistory(messages, fanUuid, now, rules) {
   // freeStreak: free photo messages to him since the newest paid one, within FREE_STREAK_HOURS (chat review, 14 Nov 2026).
   // lastBoughtSingleUsd: the price of the newest single paid photo he bought.
-  const h = { seen: new Set(), offeredBefore: new Set(), freePhotos: 0, paidPhotos: 0, paidPacks: 0, bought: 0, lastFreeAt: null, lastPaidAt: null, firstPaidAt: null, openPaid: 0, freeStreak: 0, lastBoughtSingleUsd: null, unboughtRun: 0, lastUnboughtSingleUsd: null, unboughtPacks: 0, lastUnboughtUsd: null, freeLastHour: 0, lastBoughtAt: null, recentSeen: new Set(), lastFanAt: null };
+  const h = { seen: new Set(), offeredBefore: new Set(), freePhotos: 0, paidPhotos: 0, paidPacks: 0, bought: 0, lastFreeAt: null, lastPaidAt: null, firstPaidAt: null, openPaid: 0, freeStreak: 0, lastBoughtSingleUsd: null, unboughtRun: 0, lastUnboughtSingleUsd: null, unboughtPacks: 0, lastUnboughtUsd: null, freeLastHour: 0, lastBoughtAt: null, recentSeen: new Set(), lastFanAt: null,
+    // Review, 28 Nov 2026: lastBought = his newest purchase { usd, count, at }; freeLastDay = free photo messages in 24 h; paidDays = days
+    // with a paid offer; open = his unopened paid offers, newest first; lastOfferUsd = the price of the newest paid offer;
+    // joinedAt = when he last subscribed, followed or subscribed again.
+    lastBought: null, freeLastDay: 0, paidDays: 0, open: [], lastOfferUsd: null, joinedAt: null };
+  const paidDaySet = new Set();
   let streakOpen = true;
   let unboughtOpen = true; // counting his newest paid offers until the first one he bought
   for (const m of messages) {
     if (m.sender.uuid === fanUuid) h.lastFanAt = Math.max(h.lastFanAt ?? 0, Date.parse(m.sentAt) || 0);
+    if (JOINED.test(String(m.type ?? ""))) h.joinedAt = Math.max(h.joinedAt ?? 0, Date.parse(m.sentAt) || 0);
     if (m.sender.uuid === fanUuid || !m.mediaUuids?.length) continue;
     const at = Date.parse(m.sentAt) || 0;
     const recent = now - at < rules.openPpvDays * DAY_MS;
@@ -239,18 +332,24 @@ export function salesHistory(messages, fanUuid, now, rules) {
           h.unboughtRun++;
         }
       }
+      const photos = Math.max(1, m.mediaUuids.length - (m.mediaPreviewUuid ? 1 : 0));
       if (oneToOne) {
         h.paidPhotos++;
         if (m.mediaUuids.length > 1) h.paidPacks++; // owner, 13 Nov 2026: a paid message with several photos is a pack
         h.lastPaidAt = Math.max(h.lastPaidAt ?? 0, at);
         h.firstPaidAt = Math.min(h.firstPaidAt ?? at, at);
+        paidDaySet.add(new Date(at).toISOString().slice(0, 10));
+        if (h.lastOfferUsd == null && cents != null) h.lastOfferUsd = cents / 100;
       }
       if (m.purchasedAt) {
         h.bought++;
-        h.lastBoughtAt = Math.max(h.lastBoughtAt ?? 0, Date.parse(m.purchasedAt) || at);
+        const boughtAt = Date.parse(m.purchasedAt) || at;
+        h.lastBoughtAt = Math.max(h.lastBoughtAt ?? 0, boughtAt);
+        if (oneToOne && cents != null && (!h.lastBought || boughtAt > h.lastBought.at)) h.lastBought = { usd: cents / 100, count: photos, at: boughtAt };
         m.mediaUuids.forEach((u) => h.seen.add(u));
       } else {
         if (oneToOne && recent) h.openPaid++;
+        if (oneToOne && recent && cents != null && h.open.length < 6) h.open.push({ usd: cents / 100, at, count: photos, uuids: m.mediaUuids.filter((u) => u !== m.mediaPreviewUuid) });
         // Owner, 26 Nov 2026: a paid photo he never bought was never unlocked, so he has not seen it: after REOFFER_COOLDOWN_HOURS it may
         // be offered again (paid only). A pack's free preview he did see. Was: blocked for openPpvDays (7 days).
         const fresh = now - at < REOFFER_COOLDOWN_HOURS * 3600_000;
@@ -260,13 +359,17 @@ export function salesHistory(messages, fanUuid, now, rules) {
       if (oneToOne) {
         h.freePhotos++;
         h.lastFreeAt = Math.max(h.lastFreeAt ?? 0, at);
+        if (now - at < DAY_MS) h.freeLastDay++;
       }
       m.mediaUuids.forEach((u) => h.seen.add(u));
     }
   }
   for (const u of h.seen) h.offeredBefore.delete(u);
+  h.paidDays = paidDaySet.size;
   return h;
 }
+
+const JOINED = /^AUTOMATED_(NEW_(FOLLOWER|SUBSCRIBER|FREE_TRIAL)|RE_?SUBSCRIBED)/;
 
 /**
  * His own price level in whole dollars: the higher of his average tip and his average paid message (subscriptions do not count).
@@ -301,6 +404,8 @@ export function photoRefusal(kind, h, now, priceUsd, rules, firstBuyer = false) 
   const neverHadFree = firstBuyer && (h.freePhotos ?? 0) === 0;
   if (kind === "free" && !h.thanks && !neverHadFree && (h.unboughtRun ?? 0) >= 1 && h.lastPaidAt && now - h.lastPaidAt < FREE_AFTER_UNBOUGHT_MINUTES * 60_000)
     return `Your paid offer from ${Math.max(1, Math.round((now - h.lastPaidAt) / 60_000))} min ago is still locked. No free photo now: a free one next to it teaches him to wait. Answer what he said in words; mention the locked one at most once, and never again after you already pointed him to it.`;
+  if (kind === "free" && !h.thanks && (h.freeLastDay ?? 0) >= (h.freeDayLimit ?? FREE_PER_DAY))
+    return `He has had ${h.freeLastDay} free photos in the last 24 hours. No more free ones today: free photos after every ask teach him to wait instead of unlocking. If he is warm, the next photo is a priced one that answers what he asked for; otherwise answer in words.`;
   if (kind === "free") {
     if (h.lastFreeAt && now - h.lastFreeAt < rules.freePhotoDays * DAY_MS)
       return `He got a free photo in the last ${rules.freePhotoDays} days. No new one yet.`;
@@ -311,6 +416,13 @@ export function photoRefusal(kind, h, now, priceUsd, rules, firstBuyer = false) 
     return `Choose a whole-dollar price from ${rules.minPriceUsd} to ${rules.maxPriceUsd}.`;
   if (!isPack && firstBuyer && (h.paidPhotos ?? 0) === 0 && priceUsd > FIRST_OFFER_MAX_USD)
     return `This is his first paid offer ever and he has never paid: keep it small and easy, at most $${FIRST_OFFER_MAX_USD}, his own words as the caption. Bigger first offers stayed locked.`;
+  // Review, 28 Nov 2026: minutes after a purchase a single costs no more than what he just paid (after a pack: no more than his last
+  // bought single, or half the pack). The climb comes later, a dollar or two at a time.
+  if (!isPack && h.lastBought && now - h.lastBought.at < POST_BUY_MINUTES * 60_000) {
+    const cap = Math.max(rules.minPriceUsd, h.lastBought.count > 1 ? Math.max(h.lastBoughtSingleUsd ?? 0, Math.ceil(h.lastBought.usd / 2)) : h.lastBought.usd);
+    if (priceUsd > cap)
+      return `He paid $${h.lastBought.usd}${h.lastBought.count > 1 ? ` for ${h.lastBought.count} photos` : ""} ${Math.max(1, Math.round((now - h.lastBought.at) / 60_000))} min ago. A higher price right after he paid stays locked (it did every time): this single costs at most $${cap} now. Raise by a dollar or two another day.`;
+  }
   // Chat review, 14 Nov 2026: jumps of 20-50% right after a purchase sold 0 of 4. A single goes at most $5 (or 15%) above his last bought single.
   if (!isPack && h.lastBoughtSingleUsd != null) {
     const anchor = h.priceAnchorUsd ?? 0;
@@ -329,8 +441,14 @@ export function photoRefusal(kind, h, now, priceUsd, rules, firstBuyer = false) 
     return `Your $${h.lastUnboughtUsd} offer from ${Math.max(1, Math.round((now - h.lastPaidAt) / 60_000))} min ago is still locked. For him now: one smaller single below $${h.lastUnboughtUsd} that answers exactly what he just said, his words as the caption.`;
   if (inGap && !vipWriting)
     return `Your last paid offer went out ${Math.max(1, Math.round((now - h.lastPaidAt) / 60_000))} min ago and he has not bought it. No second paid offer within ${UNBOUGHT_GAP_MINUTES} minutes: let him look at it. Answer him in words and mention the locked one only if he brings it up.`;
-  if (!h.payIntent && (h.unboughtRun ?? 0) >= MAX_UNBOUGHT_PAID_RUN && h.lastPaidAt && now - h.lastPaidAt < UNBOUGHT_PAUSE_HOURS * 3600_000 && !(h.lastFanAt && now - h.lastFanAt < LIVE_FAN_MINUTES * 60_000))
+  const run = h.unboughtRun ?? 0;
+  const paused = !h.payIntent && run >= MAX_UNBOUGHT_PAID_RUN && h.lastPaidAt && now - h.lastPaidAt < UNBOUGHT_PAUSE_HOURS * 3600_000;
+  const live = Boolean(h.lastFanAt) && now - h.lastFanAt < LIVE_FAN_MINUTES * 60_000;
+  if (paused && !live)
     return `He has ${h.unboughtRun} paid offers in a row that he has not bought. No new paid offer for now: talk with him, or give a free photo or an "in the moment" set, and mention the locked one only if he brings it up. When the pause ends, change the format (a pack with a free preview instead of a single, or a smaller price), not more of the same.`;
+  // Review, 28 Nov 2026: chatting fans got 6 and 8 unopened locks in a row. Writing earns one more; then the pause holds for him too.
+  if (paused && live && (run >= UNBOUGHT_HARD_STOP || (run >= MAX_UNBOUGHT_LIVE_RUN && !h.photoAsk)))
+    return `He is chatting, but your last ${run} paid offers are all still locked. One more lock on top does not sell; it never has. No new paid offer now. Find out why instead: tell him truthfully what the locked ones show (read_fan_profile lists them), ask what exactly he would like to see, and if he seems unsure how unlocking or paying works, help with that one step. A new offer may go out when he asks to pay or the pause ends.`;
   // Review, 26 Nov 2026 (superior-flamingo-529): 7 unbought singles at $5-7 in four hours, and he said twice the photos only showed her back.
   // After MAX_UNBOUGHT_PAID_RUN unbought offers of one kind, the next one must be the other kind.
   // Only within FORMAT_SWITCH_HOURS of the last offer, and never a dead end: once both kinds went unbought, either may go.
@@ -354,10 +472,15 @@ export function photoRefusal(kind, h, now, priceUsd, rules, firstBuyer = false) 
  * Owner, 6 Nov 2026: the replier may stop answering a fan it judges will never buy, but only after it really tried.
  * Why he may not be dropped yet, or null when he may. Hard limits only; whether he is a lost cause is the model's call.
  */
-export function notBuyingRefusal(insights, h, now, rules, { vip, noSale }) {
+export function notBuyingRefusal(insights, h, now, rules, { vip, noSale, followUp = false, payTrouble = false } = {}) {
   if (vip) return "He is a VIP: never stop answering him.";
   if (noSale) return "He may not be sold to right now, so you cannot judge whether he would buy. Keep answering.";
-  if (!insights) return "Could not read what he has spent. Keep answering.";
+  // Review, 28 Nov 2026: fans were dropped right after "I'll send you something small", after saying their card fails, hours after
+  // subscribing again, and after five offers that all came on one day.
+  if (followUp) return "He has not written since your last message, so there is nothing to stop. Judge him when he next writes.";
+  if (payTrouble) return "He told you he could not pay (card, money, or how unlocking works). That is payment trouble, not a refusal: help him with the one step that fits and keep answering.";
+  if (h.joinedAt && now - h.joinedAt < RETRY_AFTER_JOIN_DAYS * DAY_MS)
+    return `He subscribed, followed or came back less than ${RETRY_AFTER_JOIN_DAYS} days ago. That is a fresh start: answer him and give him one clean try (warmth first, one small offer on a sign from him).`;  if (!insights) return "Could not read what he has spent. Keep answering.";
   // Owner, 19 Nov 2026: "if the client refuses and we decide it's not a spender, we move him to ignore". A subscription (or its renewal) is not
   // buying content: only a fan who bought something else (a paid message, a tip) is protected from being stopped.
   const sources = Object.entries(insights.spending?.sources ?? {});
@@ -369,6 +492,7 @@ export function notBuyingRefusal(insights, h, now, rules, { vip, noSale }) {
   const minDays = rules.giveUpMinDays ?? 3;
   if (!h.firstPaidAt || now - h.firstPaidAt < minDays * DAY_MS)
     return `His first paid offer is less than ${minDays} days old. Give him more time.`;
+  if ((h.paidDays ?? 2) < 2) return "All his paid offers came on a single day. Offers on at least two different days first; keep going.";
   // Owner, 13 Nov 2026: sell more extensively to likely non-spenders so the ignore decision is easy. Before he is dropped he must have
   // seen both formats (a single photo and a pack with a free preview), unless he already had four offers.
   const singles = h.paidPhotos - (h.paidPacks ?? 0);
@@ -391,7 +515,7 @@ export function apartFromRecent(candidates, pool, h) {
 }
 
 /** A random photo he has not seen. A paid photo he never opened may be offered again as a paid one. */
-export function pickPhoto(pool, kind, h, nude, random, vip = false) {
+export function pickPhoto(pool, kind, h, nude, random, vip = false, wants = []) {
   const candidates = apartFromRecent(
     kind === "paid" ? paidCandidates(pool, h, vip) : pool.free.filter((p) => !h.seen.has(p.uuid) && !h.offeredBefore.has(p.uuid)),
     pool,
@@ -401,8 +525,27 @@ export function pickPhoto(pool, kind, h, nude, random, vip = false) {
   const fresh = candidates.filter((p) => p.fresh);
   const pool0 = kind !== "paid" && fresh.length ? fresh : candidates;
   const preferred = nude ? pool0.filter((p) => p.nude) : pool0;
-  const from = preferred.length ? preferred : pool0;
+  let from = preferred.length ? preferred : pool0;
+  // What he asked to see: the photos that answer most of his keywords (review, 28 Nov 2026).
+  if (wants.length) {
+    const best = Math.max(0, ...from.map((p) => wantScore(p, wants)));
+    if (best > 0) from = from.filter((p) => wantScore(p, wants) === best);
+  }
   return from.length ? from[Math.floor(random() * from.length)].uuid : null;
+}
+
+/** Whether a photo he could get now answers the ask: { nude, wants } say which part is covered by at least one candidate. */
+export function askCovered(pool, kind, h, vip, nude, wants = []) {
+  const candidates = kind === "paid" ? paidCandidates(pool, h, vip) : pool.free.filter((p) => !h.seen.has(p.uuid) && !h.offeredBefore.has(p.uuid));
+  const base = nude ? candidates.filter((p) => p.nude) : candidates;
+  return { nude: !nude || base.length > 0, wants: !wants.length || (base.length ? base : candidates).some((p) => wantScore(p, wants) > 0) };
+}
+
+/** uuid -> what the photo shows, over every list of the pool. */
+export function poolShows(pool) {
+  const map = new Map();
+  for (const list of [pool?.free, pool?.ppv, pool?.preview, pool?.vipExtra]) for (const p of list ?? []) if (p.shows) map.set(p.uuid, p.shows);
+  return map;
 }
 
 const usd = (cents) => `$${(cents / 100).toFixed(2)}`;

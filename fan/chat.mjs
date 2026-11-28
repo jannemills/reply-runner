@@ -385,6 +385,23 @@ export function withReplacement(notes, nowMs = Date.now()) {
   return withOwn(notes, lines.join("\n"));
 }
 
+// Review, 28 Nov 2026: fans on "ignore" subscribed again, wrote within minutes and got no answer. Such a fan comes off the list for one
+// more try, at most once per IGNORE_LIFT_GAP_MS, so a fan who is dropped again is not lifted on every sweep.
+const IGNORE_LIFT_LINE = "Ignore lifted:";
+export const IGNORE_LIFT_GAP_MS = 7 * 24 * 3600_000;
+export const ignoreLiftDue = (notes, now = Date.now(), gapMs = IGNORE_LIFT_GAP_MS) => {
+  const line = splitNotes(notes).own.split("\n").find((l) => l.startsWith(IGNORE_LIFT_LINE));
+  const at = Number(/\[t=(\d+)\]/.exec(line ?? "")?.[1]);
+  return !at || now - at >= gapMs;
+};
+export function withIgnoreLift(notes, why, nowMs = Date.now()) {
+  const lines = splitNotes(notes).own.split("\n").filter((l) => l && !l.startsWith(IGNORE_LIFT_LINE));
+  lines.push(`${IGNORE_LIFT_LINE} ${why} [t=${nowMs}]. He gets one more try: warmth first, one small offer on a sign from him.`);
+  return withOwn(notes, lines.join("\n"));
+}
+/** When he last subscribed, followed or subscribed again, from the chat (newest first), or 0. */
+export const joinedAt = (messages) => Math.max(0, ...messages.filter((m) => WELCOME.test(String(m.type ?? ""))).map((m) => Date.parse(m.sentAt) || 0));
+
 // The buyer reminder (review, 24 Nov 2026) is given at most once per BUYER_NUDGE_GAP_MS per fan, so a fan who is sad or tired is
 // not reminded on every reply. Kept in your part of his note.
 const NUDGE_LINE = "Buyer offer reminder:";

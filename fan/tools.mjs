@@ -1,5 +1,5 @@
 // The reply agent's tools. One JobTools object serves one job: the fan is fixed when it is built and no tool takes a fan id.
-import { replacementDue, withReplacement,
+import { replacementDue, withReplacement, ignoreLiftDue,
   belgradeNow,
   finalText,
   formatChat,
@@ -26,7 +26,7 @@ import { replacementDue, withReplacement,
 } from "./chat.mjs";
 import { withTypo } from "./typo.mjs";
 import { MAX_VOICE_WORDS, speak, spokenText, voiceName, wordCount } from "./voice.mjs";
-import { isSelfieFolder, packRefusal, buildPool, poolForFan, isFirstBuyer, freeTalkRun, sincePaidRun, lockedStall, stallDue, MAX_FREE_STREAK, VIP_MAX_FREE_STREAK, FREE_PER_HOUR, VIP_FREE_PER_HOUR, notBuyingRefusal, paidCandidates, photoRefusal, priceAnchorUsd, pickPack, pickPhoto, profileText, salesHistory, turnsAwayMoney, sendsHimAway, saysGoodbye, raisesPaying, saysCannotPay } from "./sales.mjs";
+import { askCovered, cleanWants, poolShows, saysBusy, RETRY_AFTER_JOIN_DAYS, FREE_PER_DAY, VIP_FREE_PER_DAY, isSelfieFolder, packRefusal, buildPool, poolForFan, isFirstBuyer, freeTalkRun, sincePaidRun, lockedStall, stallDue, MAX_FREE_STREAK, VIP_MAX_FREE_STREAK, FREE_PER_HOUR, VIP_FREE_PER_HOUR, notBuyingRefusal, paidCandidates, photoRefusal, priceAnchorUsd, pickPack, pickPhoto, profileText, salesHistory, turnsAwayMoney, sendsHimAway, saysGoodbye, raisesPaying, saysCannotPay } from "./sales.mjs";
 
 const none = { type: "object", properties: {}, additionalProperties: false };
 
@@ -72,7 +72,7 @@ export const TOOLS = [
   {
     name: "send_photo",
     description:
-      "Send him one photo with a one-line caption, after your text reply if you send one. The photo is picked for you, unseen by him; free photos come from the newest \"free <date>\" folder first, then the older free photos. kind free, or kind paid with price_usd. It may be refused; the result says why.",
+      "Send him one photo with a one-line caption, after your text reply if you send one. The photo is picked for you, unseen by him; free photos come from the newest \"free <date>\" folder first, then the older free photos. kind free, or kind paid with price_usd. When he asked for something specific, pass it in wants (and nude: true for a nude): the photo that answers it is picked, and if none does the call is refused once so you can tell him the truth. The result says what the photo shows; that is what you tell him if he asks what is inside. It may be refused; the result says why.",
     inputSchema: {
       type: "object",
       properties: {
@@ -80,6 +80,7 @@ export const TOOLS = [
         text: { type: "string", description: "One short line that says nothing about what is in the photo." },
         price_usd: { type: "integer", minimum: 3, maximum: 100, description: "Only for kind paid." },
         nude: { type: "boolean", description: "True only if the chat already promised him a nude." },
+        wants: { type: "array", maxItems: 3, items: { type: "string" }, description: "What he asked to see, as one to three plain English keywords (for example \"ass\", \"breasts\", \"face\", \"wet\", \"lingerie\", \"legs\", \"kitchen\"). Leave out when he asked for nothing specific." },
       },
       required: ["kind", "text"],
       additionalProperties: false,
@@ -96,6 +97,7 @@ export const TOOLS = [
         text: { type: "string", description: "One short line that says nothing about what is in the photos." },
         price_usd: { type: "integer", minimum: 5, maximum: 200, description: "Price of the whole pack." },
         nude: { type: "boolean", description: "True only if the chat already promised him a nude." },
+        wants: { type: "array", maxItems: 3, items: { type: "string" }, description: "What he asked to see, as one to three plain English keywords. Leave out when he asked for nothing specific." },
       },
       required: ["count", "text", "price_usd"],
       additionalProperties: false,
@@ -251,6 +253,8 @@ const MOMENT_SETS_PER_REPLY = 1;
 const VIP_MOMENT_SETS_PER_REPLY = 2;
 const MOMENT_MAX_PER_SEND = 2;
 
+const PROVEN_BUYER_REPLIES = 5;
+
 const ok = (text) => ({ text });
 const refuse = (text) => ({ text, isError: true });
 
@@ -291,7 +295,24 @@ export function paidCaptionProblem(text) {
   return null;
 }
 
-const QUESTION_START = /^(which|where|what|how|when|why|who|do|did|does|are|were|is|was|have|has|will|would|can|could|tell me|koj\w*|gde|gdje|[sš]ta|kako|kad\w*|za[sš]to|ko|da li|jel|je l|jesi|ima[sš])\b/iu;
+/**
+ * Review, 28 Nov 2026: "Black Friday, 50% off till midnight" went to at least seven chats while prices stayed the same or rose, and the
+ * top current buyer kept asking where his discount was. A line that claims a lower price needs a lower price.
+ */
+export const discountClaim = (text) =>
+  /\b\d{1,2}\s?%|\bhalf(?:[- ]price| off)\b|\bpola (?:cene|cijene)\b|\bpopust\w*|\bdiscount\w*|\bon sale\b|\bsni[zž]en\w*|\bakcij\w+|\bsconto\b|\brabatt\b|\bdescuento\b|\breducere\b|\bblack friday\b|\bcyber monday\b|\bcheaper (?:today|now|for you)\b|\bjeftinij\w*/iu.test(String(text ?? ""));
+
+/**
+ * Review, 28 Nov 2026: "I'll send you something small" was the last line a fan got before he was dropped, and a hand-typed "later"
+ * left another waiting two days. A line that promises to send something later is refused when nothing went out in this reply.
+ */
+export const claimsTyping = (text) =>
+  /\bsono io che (?:ti )?(?:risp|scriv)\w*|\bit(?:'|’)?s (?:really |actually )?me (?:who(?:'s| is) )?(?:answering|typing|writing|replying|texting)\b|\bi(?:'m| am) (?:the one )?(?:typing|writing|answering)(?: (?:this|these|it|to you))?(?: myself| personally)\b|\bi (?:type|write|answer) (?:everything|every message|all (?:of )?(?:it|them|my messages)|them|it) myself\b|(?<![\p{L}])ja (?:ti )?(?:li[cč]no |sama )(?:pi[sš]em|odgovaram|kucam)(?![\p{L}])|(?<![\p{L}])sama (?:ti )?(?:pi[sš]em|odgovaram|kucam)(?![\p{L}])|\bich (?:schreibe|antworte|tippe) (?:dir )?(?:selbst|pers[oö]nlich)\b|\bsoy yo (?:quien|la que) (?:te )?(?:escribe|responde|contesta)\b/iu.test(String(text ?? ""));
+
+export const promisesLater = (text) =>
+  /\bi(?:'ll|’ll| will| am going to|'m going to|’m going to| gonna)\s+send\s+(?:you|u)\b|\bsend (?:you|u) (?:one|something|it|them) (?:later|tonight|tomorrow|soon|after)\b|(?<![\p{L}])(?:posla[cć]u|poslat [cć]u|[sš]aljem ti (?:posle|poslije|kasnije))(?![\p{L}])|\bich schick(?:e)? dir\b|\bti (?:mando|invio|mander[oò])\b|\bte (?:mando|env[ií]o|mandar[eé])\b|(?<![\p{L}])[iî][tț]i trimit(?![\p{L}])/iu.test(String(text ?? ""));
+
+const QUESTION_START =/^(which|where|what|how|when|why|who|do|did|does|are|were|is|was|have|has|will|would|can|could|tell me|koj\w*|gde|gdje|[sš]ta|kako|kad\w*|za[sš]to|ko|da li|jel|je l|jesi|ima[sš])\b/iu;
 /** A line that asks him something, with or without a question mark. */
 export const isQuestion = (text) => {
   const t = String(text ?? "").trim();
@@ -347,6 +368,7 @@ export class JobTools {
   #pool = null;
   #everSent = null;
   #locked = null; // paid photos he was offered and never bought (owner, 26 Nov 2026)
+  #sets = null; // the "ppv N" set folders, read once per job and only for a pack
 
   /**
    * @param {object} o
@@ -466,7 +488,21 @@ export class JobTools {
           : holdEnded
             ? "\nPayment hold: ENDED. Whatever your notes say about cannot_pay or \"no offers\", that is over: when he is hot, make one small, easy paid offer (or ask once, lightly, whether his payment works now) instead of more free photos. If he says again it still fails, call payment_trouble again."
           : "";
-        return ok(`${profileText(insights, history, this.rules)}\n${photos}${holdText}`);
+        // Review, 28 Nov 2026: "what did you send me?" and "are they nude?" got "surprise" and "no spoilers"; the sale was lost or it
+        // disappointed him. What his locked offers and the stock really show, so the answer can be true.
+        const shows = pool ? poolShows(pool) : new Map();
+        const when = (ms) => new Date(ms).toISOString().slice(5, 16).replace("T", " ");
+        const shown = (o) => [...new Set(o.uuids.map((u) => shows.get(u)).filter(Boolean))].slice(0, 2).join(" / ");
+        const openText = history.open.length
+          ? `\nLocked offers he has not opened (newest first): ${history.open.map((o) => `$${o.usd}${o.count > 1 ? ` pack of ${o.count}` : ""}, ${when(o.at)} UTC${shown(o) ? ` (${shown(o)})` : ""}`).join("; ")}. If he asks what one is, tell him this truthfully in your own soft words: never "surprise", never more than it shows.`
+          : "";
+        const paidLeftList = pool ? paidCandidates(pool, history, this.vip || history.bought > 0) : [];
+        const byLevel = [0, 1, 2, 3].map((l) => paidLeftList.filter((p) => p.level === l).length);
+        const levelText = byLevel.some(Boolean) ? `\nUnseen paid photos by how much they show: ${byLevel[0]} dressed, ${byLevel[1]} lingerie or underwear, ${byLevel[2]} nude, ${byLevel[3]} fully explicit. Promise only what is there.` : "";
+        const boughtText = history.lastBought
+          ? `\nHis last purchase: $${history.lastBought.usd}${history.lastBought.count > 1 ? ` for ${history.lastBought.count} photos` : ""}, ${when(history.lastBought.at)} UTC. Right after a purchase the next offer costs no more than that; raise by a dollar or two another day.`
+          : "";
+        return ok(`${profileText(insights, history, this.rules)}\n${photos}${levelText}${openText}${boughtText}${holdText}`);
       }
       case "send_photo":
         return this.#exclusive("One photo per reply. Stop here.", () => this.#sendPhoto(args), () => this.photoSent);
@@ -506,8 +542,12 @@ export class JobTools {
         if (this.replied || this.photoSent || this.momentSent) return refuse("You already sent him something in this turn. Keep answering for now.");
         const history = salesHistory(await this.readChat(SALES_HISTORY_MESSAGES), this.fanUuid, this.now(), this.rules);
         const insights = await this.api.getFanInsights(this.fanUuid).catch(() => null);
-        const why = notBuyingRefusal(insights, history, this.now(), this.rules, { vip: this.vip, noSale: this.noSale });
+        const notesNow = await this.api.getNotes(this.fanUuid).catch(() => "");
+        const why = notBuyingRefusal(insights, history, this.now(), this.rules, { vip: this.vip, noSale: this.noSale, followUp: this.followUp, payTrouble: /^Payment hold:/m.test(String(notesNow ?? "")) });
         if (why) return refuse(why);
+        // Taken off "ignore" for one more try in the last days (he subscribed again): not straight back on it.
+        if (!ignoreLiftDue(notesNow, this.now(), RETRY_AFTER_JOIN_DAYS * 24 * 3600_000))
+          return refuse(`He was taken off the ignore list less than ${RETRY_AFTER_JOIN_DAYS} days ago for one more try. Give him that try: answer him warmly and make one small offer on a sign from him.`);
         this.notBuying = true;
         // Owner, 7 Nov 2026: a fan who keeps refusing to pay moves into the custom list "ignore".
         if (this.ignoreListUuid) await this.api.addToList(this.ignoreListUuid, [this.fanUuid]).catch(() => {});
@@ -722,10 +762,15 @@ export class JobTools {
     // buyerTalkMaxReplies of her messages went out since her newest paid one and a paid offer is allowed now, remind the model.
     // Review, 25 Nov 2026 ("we sell very less even to hot fans"): VIPs and fans who never paid get the reminder too, after 10 messages.
     if (!this.photoSent && !this.followUp && !this.thanks && !this.noSale && !this.research && !this.buyerTalkNudged && !this.freeTalkNudged) {
-      const limit = this.rules.buyerTalkMaxReplies ?? 10;
+      const base = this.rules.buyerTalkMaxReplies ?? 10;
       const chat = await this.readChat(SALES_HISTORY_MESSAGES).catch(() => null);
       const notesNow = chat ? await api.getNotes(fanUuid).catch(() => null) : null;
-      if (chat && notesNow != null && sincePaidRun(chat, fanUuid) >= limit && buyerNudgeDue(notesNow, this.now())) {
+      // Review, 28 Nov 2026: a fan who bought every offer got three offers in four days. A buyer whose newest offer was bought is
+      // reminded after PROVEN_BUYER_REPLIES messages; everyone else after the usual number.
+      const quick = chat ? salesHistory(chat, fanUuid, this.now(), this.rules) : null;
+      const limit = quick && quick.bought > 0 && quick.unboughtRun === 0 ? Math.min(base, PROVEN_BUYER_REPLIES) : base;
+      const his = chat ? newFanMessages(chat, fanUuid) : "";
+      if (chat && notesNow != null && sincePaidRun(chat, fanUuid) >= limit && buyerNudgeDue(notesNow, this.now()) && !saysBusy(his) && !saysGoodbye(his)) {
         const insights = await api.getFanInsights(fanUuid).catch(() => null);
         const history = await this.#history(chat);
         history.paymentHold = paymentHold(notesNow, this.now());
@@ -743,7 +788,7 @@ export class JobTools {
           return refuse(
             `Not sent yet: you have written ${limit}+ messages to him since your last priced offer and the chat is still only words. Heat that is not turned into a sale now cools off. ` +
               `If he is warm (flirting, a compliment on your looks or body, anything sexual, "I want you", "I miss you", asking about you with interest), send ${step} NOW, before any send_reply, with your line as its caption. Only if the photo is refused, send_reply with words. ` +
-              "If he is sad, worried, tired or saying goodnight, just call send_reply again with your line and stay warm.",
+              "If he is sad, worried, tired, busy or saying goodnight, or he asked you something you have not answered yet, just call send_reply again with your line: answer him first and stay warm.",
           );
         }
       }
@@ -770,6 +815,31 @@ export class JobTools {
       return refuse(
         "Not sent: your line announces a photo (\"evo ...\", \"look at this\") but no photo has gone out. Either send the photo first (send_photo, send_moment_photos, send_selfie or send_ppv_pack, " +
           "with your words as its caption) and then send_reply only if you still need a line, or rewrite this line without announcing or promising any picture. If the photo is refused, answer in words only.",
+      );
+    }
+
+    // Review, 28 Nov 2026: never a claim about who types the message. Refused twice at most, so he is never left unanswered.
+    if (!this.research && (this.typingRefusals ??= 0) < 2 && claimsTyping(text)) {
+      this.typingRefusals += 1;
+      return refuse("Not sent: your line says that you are the one typing or answering. Never claim who types a message. If he asks whether you are real, the warm, confident yes is enough (\"pa naravno da sam prava\", \"yes, i'm real\"), then turn it back to him. Rewrite the line without that claim.");
+    }
+
+    // Review, 28 Nov 2026: a line that promises to send something later ("I'll send you something small") while nothing went out in
+    // this reply; later nobody sends it. Shares the two refusals with the announce check, so he is never left unanswered.
+    if (!this.photoSent && !this.momentSent && !this.thanks && !this.research && (this.announceRefusals ??= 0) < 2 && promisesLater(text)) {
+      this.announceRefusals += 1;
+      return refuse(
+        "Not sent: your line promises to send him something later, and later nobody does. Either send it now (a photo tool first, your words as its caption), " +
+          "or rewrite the line without promising to send anything. Never promise a video, a call or a custom photo: you cannot make them.",
+      );
+    }
+
+    // Review, 28 Nov 2026: a discount line with no lower-priced offer attached ("50% off till midnight" while prices stayed the same).
+    if (!this.paidSent && !this.thanks && !this.research && !this.discountNudged && discountClaim(text)) {
+      this.discountNudged = true;
+      return refuse(
+        "Not sent: your line talks about a discount or a lower price, but no cheaper offer went out in this reply. A discount he cannot see costs trust. " +
+          "Either send the cheaper offer first (send_photo kind paid, priced below his last offer) and then this line, or rewrite the line without any discount.",
       );
     }
 
@@ -880,6 +950,8 @@ export class JobTools {
     history.vip = this.vip;
     history.thanks = this.thanks;
     history.payIntent = raisesPaying(newFanMessages(messages, this.fanUuid));
+    history.photoAsk = asksForPhoto(newFanMessages(messages, this.fanUuid)); // review, 28 Nov 2026: his ask keeps a chatting fan sellable past three locks
+    history.freeDayLimit = this.vip ? VIP_FREE_PER_DAY : FREE_PER_DAY;
     const ever = await this.#everSentMedia();
     // A locked photo he never bought can be offered again as paid (owner, 26 Nov 2026), never free; salesHistory keeps the last 24 h blocked.
     if (ever) for (const u of ever) (this.#locked?.has(u) && !history.seen.has(u) ? history.offeredBefore : history.seen).add(u);
@@ -1166,20 +1238,40 @@ export class JobTools {
     history.paymentHold = paymentHold(await api.getNotes(fanUuid), this.now());
     const firstBuyer = isFirstBuyer(await api.getFanInsights(fanUuid).catch(() => null), history, this.vip);
     // Same waiting time as a single paid photo (no open-offer limit since 19 Nov 2026); never a pack as his first offer.
-    const refusal = photoRefusal("pack", history, this.now(), rules.minPriceUsd, rules, firstBuyer) ?? packRefusal(history, priceUsd);
+    const refusal = photoRefusal("pack", history, this.now(), rules.minPriceUsd, rules, firstBuyer) ?? packRefusal(history, priceUsd, count, this.now()) ?? this.#paidHold(messages, history, text, priceUsd);
     if (refusal) return refuse(refusal);
     const pool = await this.#getPool();
-    const pack = pool && pickPack(pool, history, count, args.nude === true, this.random, this.vip || history.bought > 0);
+    const wants = cleanWants(args.wants);
+    if (pool && !this.askNudged && args.nude === true && paidCandidates(pool, history, this.vip || history.bought > 0).filter((p) => p.nude).length < count) {
+      this.askNudged = true;
+      return refuse("Not sent: there are not enough unseen nude photos for him to fill this pack. Do not sell another pack as if it were nude. Tell him honestly what you have (read_fan_profile lists how much the unseen photos show), or send a smaller pack or one single; call again without nude if he wants what is there.");
+    }
+    const sets = pool ? await this.#ppvSets() : [];
+    const pack = pool && pickPack(pool, history, count, args.nude === true, this.random, this.vip || history.bought > 0, { wants, sets });
     if (!pack) return refuse("Not enough unseen paid photos or previews for him. Send no pack: try send_photo kind paid, and if that is refused too, follow \"Out of paid photos\" (free photo if he wants photos, ready_for_offer).");
 
     if (this.replied) await this.#wait(typingDelayMs(text));
     await api.sendPpvPack(fanUuid, text, [pack.preview, ...pack.photos], pack.preview, priceUsd * 100);
+    this.paidSent = true;
     await this.#noteSent([pack.preview, ...pack.photos]);
     const newest = (await api.fetchMessages(fanUuid).catch(() => []))[0];
     if (newest && newest.sender.uuid !== fanUuid) this.sentUuid = newest.uuid;
     this.replied = true;
     this.photoSent = true;
-    return ok(`Pack of ${count} paid photos with a free preview sent at $${priceUsd}.`);
+    const map = poolShows(pool);
+    const shows = [...new Set(pack.photos.map((u) => map.get(u)).filter(Boolean))].slice(0, 3).join(" / ");
+    return ok(`Pack of ${count} paid photos with a free preview sent at $${priceUsd}.${shows ? ` The locked photos show: ${shows}. If he asks what is in the pack, tell him that truthfully in your own soft words, and never promise a photo that is not in it.` : ""}`);
+  }
+
+  /** The owner's set folders "ppv 1", "ppv 2", ... as sets of media ids (28 Nov 2026); empty when none can be read. */
+  #ppvSets() {
+    this.#sets ??= Promise.resolve()
+      .then(() => this.api.listFolders())
+      .then((folders) => (folders ?? []).filter((f) => /^ppv\s+\d+$/i.test(String(f.name ?? "").trim())))
+      .then((named) => Promise.all(named.map((f) => this.api.listFolderMedia(f.name).then((list) => new Set(list.map((m) => m.uuid))).catch(() => new Set()))))
+      .then((sets) => sets.filter((set) => set.size))
+      .catch(() => []);
+    return this.#sets;
   }
 
   async #sendPhoto(args) {
@@ -1225,8 +1317,27 @@ export class JobTools {
     const firstBuyer = isFirstBuyer(insights, history, this.vip);
     const refusal = photoRefusal(kind, history, this.now(), priceUsd, rules, firstBuyer);
     if (refusal) return refuse(refusal);
+    if (kind === "paid") {
+      const held = this.#paidHold(messages, history, text, priceUsd);
+      if (held) return refuse(held);
+    }
     const pool = await this.#getPool();
-    const photo = pool && pickPhoto(pool, kind, history, args.nude === true, this.random, this.vip || history.bought > 0);
+    const wants = cleanWants(args.wants);
+    const buyer = this.vip || history.bought > 0;
+    // Review, 28 Nov 2026: he asked for a nude or for one certain thing and paid for something else. When nothing he could get now
+    // answers the ask, say so once; the model then tells him the truth or sends the nearest without the claim.
+    if (pool && !this.askNudged && (args.nude === true || wants.length)) {
+      const covered = askCovered(pool, kind, history, buyer, args.nude === true, wants);
+      if (!covered.nude || !covered.wants) {
+        this.askNudged = true;
+        return refuse(
+          `Not sent: no unseen ${kind} photo for him ${!covered.nude ? "is a nude" : `shows what he asked for (${wants.join(", ")})`}. Do not sell him something else as if it were that. ` +
+            "Tell him honestly, in a warm line, that you do not have that one for him right now, and say what you do have (read_fan_profile lists how much the unseen photos show). " +
+            `If he wants that instead, call send_photo again without ${!covered.nude ? "nude" : "wants"}. Call ready_for_offer so the owner knows what he asked for.`,
+        );
+      }
+    }
+    const photo = pool && pickPhoto(pool, kind, history, args.nude === true, this.random, buyer, wants);
     if (!photo)
       return refuse(
         kind === "paid"
@@ -1236,11 +1347,30 @@ export class JobTools {
 
     if (this.replied) await this.#wait(typingDelayMs(text));
     await api.sendPhoto(fanUuid, text, photo, kind === "paid" ? priceUsd * 100 : undefined);
+    if (kind === "paid") this.paidSent = true;
     await this.#noteSent([photo]);
     const newest = (await api.fetchMessages(fanUuid).catch(() => []))[0];
     if (newest && newest.sender.uuid !== fanUuid) this.sentUuid = newest.uuid;
     this.replied = true;
     this.photoSent = true;
-    return ok(kind === "paid" ? `Paid photo sent at $${priceUsd}.` : "Free photo sent.");
+    const shows = poolShows(pool).get(photo);
+    const told = shows ? ` It shows: ${shows}. If he asks what it is, tell him that truthfully in your own soft words (never "surprise" or "no spoilers"), and never claim more than it shows.` : "";
+    return ok(kind === "paid" ? `Paid photo sent at $${priceUsd}.${told}` : `Free photo sent.${told}`);
+  }
+
+  /**
+   * Review, 28 Nov 2026: why a paid offer should wait although the limits allow it, or null. A discount claim needs a lower price;
+   * a fan who just said he is busy, at work or leaving gets the offer when he is back (refused once, so the model can still decide
+   * that he asked for it).
+   */
+  #paidHold(messages, history, text, priceUsd) {
+    if (discountClaim(text) && !(history.lastOfferUsd != null && priceUsd < history.lastOfferUsd))
+      return `Not sent: the caption promises a discount, but $${priceUsd} is not lower than his last offer${history.lastOfferUsd != null ? ` ($${history.lastOfferUsd})` : ""}. A discount he cannot see costs trust. Price it lower than that, or drop the discount words, and call it again.`;
+    const his = newFanMessages(messages, this.fanUuid);
+    if (!this.busyNudged && !history.payIntent && !history.photoAsk && (saysBusy(his) || saysGoodbye(his))) {
+      this.busyNudged = true;
+      return "Not sent: he just said he is busy, at work or leaving. A lock sent now sits unopened (it did every time). Answer him warmly in words now, and make the offer when he is back and writing. If he did ask for the photo himself, call it again and it goes out.";
+    }
+    return null;
   }
 }
