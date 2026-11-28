@@ -26,7 +26,7 @@ import { replacementDue, withReplacement, ignoreLiftDue,
 } from "./chat.mjs";
 import { withTypo } from "./typo.mjs";
 import { MAX_VOICE_WORDS, speak, spokenText, voiceName, wordCount } from "./voice.mjs";
-import { askCovered, cleanWants, poolShows, saysBusy, RETRY_AFTER_JOIN_DAYS, FREE_PER_DAY, VIP_FREE_PER_DAY, isSelfieFolder, packRefusal, buildPool, poolForFan, isFirstBuyer, freeTalkRun, sincePaidRun, lockedStall, stallDue, MAX_FREE_STREAK, VIP_MAX_FREE_STREAK, FREE_PER_HOUR, VIP_FREE_PER_HOUR, notBuyingRefusal, paidCandidates, photoRefusal, priceAnchorUsd, pickPack, pickPhoto, ppvSetLabel, profileText,salesHistory, turnsAwayMoney, sendsHimAway, saysGoodbye, raisesPaying, saysCannotPay } from "./sales.mjs";
+import { askCovered, cleanWants, poolShows, saysBusy, RETRY_AFTER_JOIN_DAYS, FREE_PER_DAY, VIP_FREE_PER_DAY, isSelfieFolder, packRefusal, buildPool, poolForFan, isFirstBuyer, freeTalkRun, sincePaidRun, lockedStall, stallDue, priceAnswers, MAX_FREE_STREAK, VIP_MAX_FREE_STREAK, FREE_PER_HOUR, VIP_FREE_PER_HOUR, notBuyingRefusal, paidCandidates, photoRefusal, priceAnchorUsd, pickPack, pickPhoto, ppvSetLabel, profileText,salesHistory, turnsAwayMoney, sendsHimAway, saysGoodbye, raisesPaying, saysCannotPay } from "./sales.mjs";
 
 const none = { type: "object", properties: {}, additionalProperties: false };
 
@@ -501,9 +501,10 @@ export class JobTools {
         const byLevel = [0, 1, 2, 3].map((l) => paidLeftList.filter((p) => p.level === l).length);
         const levelText = byLevel.some(Boolean) ? `\nUnseen paid photos by how much they show: ${byLevel[0]} dressed, ${byLevel[1]} lingerie or underwear, ${byLevel[2]} nude, ${byLevel[3]} fully explicit. Promise only what is there.` : "";
         const boughtText = history.lastBought
-          ? `\nHis last purchase: $${history.lastBought.usd}${history.lastBought.count > 1 ? ` for ${history.lastBought.count} photos` : ""}, ${when(history.lastBought.at)} UTC. There is no price limit: if he bought without hesitating, the same price again is a miss, so price the next offer higher (or a pack with a preview), as far as you feel he will pay. Hold or lower it only after he left an offer locked, objected to a price or hinted at his budget.`
+          ? `\nHis last purchase: $${history.lastBought.usd}${history.lastBought.count > 1 ? ` for ${history.lastBought.count} photos` : ""}, ${when(history.lastBought.at)} UTC. There is no price limit: if he bought without hesitating, the same price again is a miss, so jump clearly higher with the next offer, not by a dollar or two (or a pack with a preview), as far as you feel he will pay. Hold or lower it only after he left an offer locked, objected to a price or hinted at his budget.`
           : "";
-        return ok(`${profileText(insights, history, this.rules)}\n${photos}${levelText}${openText}${boughtText}${holdText}`);
+        const answersText = history.offers.length ? `\nHis answers to your prices (newest first): ${priceAnswers(history.offers, this.now())}.` : "";
+        return ok(`${profileText(insights, history, this.rules)}\n${photos}${levelText}${openText}${answersText}${boughtText}${holdText}`);
       }
       case "send_photo":
         return this.#exclusive("One photo per reply. Stop here.", () => this.#sendPhoto(args), () => this.photoSent);

@@ -282,7 +282,7 @@ export function ppvSetLabel(name) {
 export function salesHistory(messages, fanUuid, now, rules) {
   // freeStreak: free photo messages to him since the newest paid one, within FREE_STREAK_HOURS (chat review, 14 Nov 2026).
   // lastBoughtSingleUsd: the price of the newest single paid photo he bought.
-  const h = { seen: new Set(), offeredBefore: new Set(), freePhotos: 0, paidPhotos: 0, paidPacks: 0, bought: 0, lastFreeAt: null, lastPaidAt: null, firstPaidAt: null, openPaid: 0, freeStreak: 0, lastBoughtSingleUsd: null, unboughtRun: 0, lastUnboughtSingleUsd: null, unboughtPacks: 0, lastUnboughtUsd: null, freeLastHour: 0, lastBoughtAt: null, recentSeen: new Set(), lastFanAt: null,
+  const h = { seen: new Set(), offeredBefore: new Set(), freePhotos: 0, paidPhotos: 0, paidPacks: 0, bought: 0, lastFreeAt: null, lastPaidAt: null, firstPaidAt: null, openPaid: 0, freeStreak: 0, lastBoughtSingleUsd: null, unboughtRun: 0, lastUnboughtSingleUsd: null, offers: [], unboughtPacks: 0, lastUnboughtUsd: null, freeLastHour: 0, lastBoughtAt: null, recentSeen: new Set(), lastFanAt: null,
     // Review, 28 Nov 2026: lastBought = his newest purchase { usd, count, at }; freeLastDay = free photo messages in 24 h; paidDays = days
     // with a paid offer; open = his unopened paid offers, newest first; lastOfferUsd = the price of the newest paid offer;
     // joinedAt = when he last subscribed, followed or subscribed again.
@@ -322,6 +322,7 @@ export function salesHistory(messages, fanUuid, now, rules) {
         h.paidPhotos++;
         if (m.mediaUuids.length > 1) h.paidPacks++; // owner, 13 Nov 2026: a paid message with several photos is a pack
         h.lastPaidAt = Math.max(h.lastPaidAt ?? 0, at);
+        if (cents != null && h.offers.length < 8) h.offers.push({ usd: cents / 100, count: photos, at, boughtAt: m.purchasedAt ? Date.parse(m.purchasedAt) || at : null });
         h.firstPaidAt = Math.min(h.firstPaidAt ?? at, at);
         paidDaySet.add(new Date(at).toISOString().slice(0, 10));
         if (h.lastOfferUsd == null && cents != null) h.lastOfferUsd = cents / 100;
@@ -355,6 +356,14 @@ export function salesHistory(messages, fanUuid, now, rules) {
 }
 
 const JOINED = /^AUTOMATED_(NEW_(FOLLOWER|SUBSCRIBER|FREE_TRIAL)|RE_?SUBSCRIBED)/;
+
+/** How he answered her newest prices, newest first: what he paid and how fast, and what stayed locked. */
+export function priceAnswers(offers = [], now) {
+  const span = (ms) => (ms < 90_000 ? `${Math.max(1, Math.round(ms / 1000))} s` : ms < 90 * 60_000 ? `${Math.round(ms / 60_000)} min` : `${Math.round(ms / 3600_000)} h`);
+  return offers
+    .map((o) => `$${o.usd}${o.count > 1 ? ` pack of ${o.count}` : ""} ${o.boughtAt ? `bought after ${span(o.boughtAt - o.at)}` : `still locked after ${span(now - o.at)}`}`)
+    .join("; ");
+}
 
 /**
  * His own price level in whole dollars: the higher of his average tip and his average paid message (subscriptions do not count).
@@ -536,7 +545,7 @@ export function profileText(raw, h, rules) {
     `Spent in total: ${usd(total)} over ${count} payments${count ? `, average ${usd(total / count)}` : ""}, largest ${usd(s.maxSinglePayment?.total ?? 0)}, last purchase ${day(Date.parse(s.lastPurchaseAt ?? ""))}`,
     `By source: ${sources.map(([k, v]) => `${k} ${usd(v.netTotal ?? 0)} (${v.netCount})`).join(", ") || "none"}`,
     `Photos in this chat: ${h.freePhotos} free (last ${day(h.lastFreeAt)}), ${h.paidPhotos} paid (last ${day(h.lastPaidAt)}), ${h.bought} bought, ${h.openPaid ? `${h.openPaid} paid ${h.openPaid === 1 ? "message" : "messages"} from the last ${rules.openPpvDays} days still unopened` : `no unopened paid photo from the last ${rules.openPpvDays} days`}`,
-    priceAnchorUsd(i) ? `His price level: about $${priceAnchorUsd(i)} (the higher of his average tip and his average paid message). Singles go at or above it; a $3-5 offer to a fan above that level is the weak-pricing mistake.` : "",
+    priceAnchorUsd(i) ? `His price level: about $${priceAnchorUsd(i)} (the higher of his average tip and his average paid message). That is the floor, not the target: offer above it, much above when he unlocks fast; a $3-5 offer to a fan above that level is the weak-pricing mistake.` : "",
     rules.priceGuide,
   ].filter(Boolean).join("\n");
 }
