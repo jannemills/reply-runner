@@ -36,10 +36,6 @@ export const FREE_AFTER_UNBOUGHT_MINUTES = 60;
 //   photo messages in 24 hours (a thank-you after a purchase or tip does not count).
 export const FREE_PER_DAY = 4;
 export const VIP_FREE_PER_DAY = 8;
-// - every unbought offer of the top current buyer was a step up minutes after he paid ($17 four minutes after $14, a $14 single after a
-//   $12 pack), a $16 single went out 46 s after a $14 one, and $20, $25, $30 in 47 minutes ended a $180 buyer. For this long after a
-//   purchase the next offer costs no more than what he just paid.
-export const POST_BUY_MINUTES = 30;
 // - the pause after two unbought offers was skipped for anyone who wrote in the last 15 minutes, so chatting fans got 6 and 8 unopened
 //   locks in a row. A fan who is writing gets one more (a third); after that the pause holds for him too unless he asks to see
 //   something, and from UNBOUGHT_HARD_STOP on only when he brings up paying.
@@ -51,37 +47,19 @@ export const RETRY_AFTER_JOIN_DAYS = 3;
 // He says he is busy, at work or leaving (review, 28 Nov 2026: locks went out on "guests are arriving, later" and during a work shift).
 const BUSY = /\b(at work|working (?:now|rn|atm)|busy(?: now| rn| atm)?|talk (?:to (?:you|u) )?later|ttyl|brb|na poslu sam|na poslu|radim (?:sad|trenutno|jos|još)|zauzet\w*|kasnije (?:cemo|ćemo|se cujemo|se čujemo)|javim se|javicu se|javit cu se|dolaze mi gosti|gosti (?:mi )?(?:dolaze|stizu|stižu)|bin (?:bei|auf) der arbeit|bis sp[aä]ter|sono al lavoro|a dopo|estoy trabajando|luego hablamos|sunt la munca)\b/i;
 export const saysBusy = (fanText) => BUSY.test(String(fanText ?? "").normalize("NFC"));
-// fv-17 check, 28 Nov 2026 (owner yes, 29 Nov): a new $0 fan's very first paid offer went out at $6 and stayed locked, like the other
-// first offers above $5 in that link's chats. His first paid single ever is small, at most this; later offers are the model's call as before.
-export const FIRST_OFFER_MAX_USD = 5;
-// Same review: non-VIP low spenders left $5-7 packs of 4 locked (one got 4 packs in 3 h and bought only a $4 single, twice tipping
-// instead of unlocking); packs sold to the VIP. A non-VIP gets singles until he has bought in this chat, and a pack then costs at most
-// PACK_OVER_SINGLE_USD above his last bought single.
-export const PACK_OVER_SINGLE_USD = 2;
-export const MIN_PACK_USD = 5;
+// Review after the 27 Nov fixes: non-VIP low spenders left $5-7 packs of 4 locked; packs sold to the VIP. A non-VIP gets singles until
+// he has bought in this chat. Owner, 29 Nov 2026: no price caps at all (the $5 first-offer cap and the pack-over-single cap are gone).
 
 /** Packs need a VIP or a fan who bought in this chat. */
 export const packsAllowed = (h) => Boolean(h.vip) || (h.bought ?? 0) > 0;
 
 /** Why a pack at this price may not go out (on top of photoRefusal), or null when it may. */
 export function packRefusal(h, priceUsd, count = null, now = null) {
-  // Review, 28 Nov 2026: minutes after a purchase a pack costs no more than what he just paid (plus $1), and no more per photo.
-  const last = h.lastBought;
-  if (last && now != null && now - last.at < POST_BUY_MINUTES * 60_000 && last.count > 1) {
-    const ago = Math.max(1, Math.round((now - last.at) / 60_000));
-    if (priceUsd > last.usd + 1)
-      return `He bought a $${last.usd} pack ${ago} min ago. A step up right after he paid stays locked (it did every time): price this pack at $${last.usd + 1} or less.`;
-    if (count && priceUsd / count > last.usd / last.count + 0.01)
-      return `He paid $${last.usd} for ${last.count} photos ${ago} min ago. This pack costs more per photo: add photos or lower the price, so a photo costs him no more than before.`;
-  }
+  // Owner, 29 Nov 2026: "there shouldn't be any limit ... the price should go up even $10, $20, $30, $200, $400 if we feel the buyer
+  // will pay". No price cap on packs any more (the post-purchase cap and the cap over his last single are gone); the model prices.
   if (h.vip) return null;
   if (!packsAllowed(h))
-    return "He has not bought anything in this chat yet. No pack: packs of locked photos stay unopened for fans like him. Send one paid single instead (send_photo kind paid, small and easy, his own words as the caption).";
-  if (h.lastBoughtSingleUsd != null) {
-    const cap = Math.max(MIN_PACK_USD, h.lastBoughtSingleUsd + PACK_OVER_SINGLE_USD);
-    if (priceUsd > cap)
-      return `His last single sold at $${h.lastBoughtSingleUsd}. A pack for him costs at most $${cap}: bigger jumps stayed locked. Price it lower, or send a single at his price.`;
-  }
+    return "He has not bought anything in this chat yet. No pack: packs of locked photos stay unopened for fans like him. Send one paid single instead (send_photo kind paid, his own words as the caption).";
   return null;
 }
 
@@ -412,33 +390,15 @@ export function photoRefusal(kind, h, now, priceUsd, rules, firstBuyer = false) 
     return null;
   }
   // Owner, 28 Nov 2026: no minimum chat age before the first paid offer (was 10 minutes, 26 Nov). Whether he is ready is the model's call.
-  if (!Number.isInteger(priceUsd) || priceUsd < rules.minPriceUsd || priceUsd > rules.maxPriceUsd)
-    return `Choose a whole-dollar price from ${rules.minPriceUsd} to ${rules.maxPriceUsd}.`;
-  if (!isPack && firstBuyer && (h.paidPhotos ?? 0) === 0 && priceUsd > FIRST_OFFER_MAX_USD)
-    return `This is his first paid offer ever and he has never paid: keep it small and easy, at most $${FIRST_OFFER_MAX_USD}, his own words as the caption. Bigger first offers stayed locked.`;
-  // Review, 28 Nov 2026: minutes after a purchase a single costs no more than what he just paid (after a pack: no more than his last
-  // bought single, or half the pack). The climb comes later, a dollar or two at a time.
-  if (!isPack && h.lastBought && now - h.lastBought.at < POST_BUY_MINUTES * 60_000) {
-    const cap = Math.max(rules.minPriceUsd, h.lastBought.count > 1 ? Math.max(h.lastBoughtSingleUsd ?? 0, Math.ceil(h.lastBought.usd / 2)) : h.lastBought.usd);
-    if (priceUsd > cap)
-      return `He paid $${h.lastBought.usd}${h.lastBought.count > 1 ? ` for ${h.lastBought.count} photos` : ""} ${Math.max(1, Math.round((now - h.lastBought.at) / 60_000))} min ago. A higher price right after he paid stays locked (it did every time): this single costs at most $${cap} now. Raise by a dollar or two another day.`;
-  }
-  // Chat review, 14 Nov 2026: jumps of 20-50% right after a purchase sold 0 of 4. A single goes at most $5 (or 15%) above his last bought single.
-  if (!isPack && h.lastBoughtSingleUsd != null) {
-    const anchor = h.priceAnchorUsd ?? 0;
-    const ceiling = Math.max(h.lastBoughtSingleUsd + 5, Math.round(h.lastBoughtSingleUsd * 1.15), anchor + 5, Math.round(anchor * 1.15));
-    if (priceUsd > ceiling)
-      return `His last single photo sold at $${h.lastBoughtSingleUsd}. Price this one at most $${ceiling}: bigger jumps did not sell. For more money offer a pack instead.`;
-  }
-  // Chat review, 24 Nov 2026: a price went $10 -> $12 -> $15 on offers he never bought. A single never costs more than his newest unbought single.
-  if (!isPack && h.lastUnboughtSingleUsd != null && priceUsd > h.lastUnboughtSingleUsd)
-    return `He has not bought your last single at $${h.lastUnboughtSingleUsd}. A new single costs at most that: raising the price on an unbought offer does not sell.`;
+  // Owner, 29 Nov 2026: "there shouldn't be any limit ... our main purpose is to sell as much as possible". No price cap of any kind:
+  // the first-offer cap, the post-purchase cap, the step-up ceiling over his last single and the cap at his unbought single are gone.
+  // Only a whole-dollar price of at least the minimum is checked. The price is the model's call, as high as it judges he will pay.
+  if (!Number.isInteger(priceUsd) || priceUsd < rules.minPriceUsd)
+    return `Choose a whole-dollar price of at least ${rules.minPriceUsd}.`;
   // Review, 24 Nov 2026 (evening): $5 then $4 six minutes apart, $4 then $3 in three, $8 then $7 in four, none bought. A paid offer he has not bought
   // blocks the next one for UNBOUGHT_GAP_MINUTES: he has to look at it first.
   const inGap = !h.payIntent && (h.unboughtRun ?? 0) >= 1 && h.lastPaidAt && now - h.lastPaidAt < UNBOUGHT_GAP_MINUTES * 60_000;
   const vipWriting = Boolean(h.vip) && !isPack && (h.unboughtRun ?? 0) === 1 && Boolean(h.lastFanAt) && now - h.lastFanAt < LIVE_FAN_MINUTES * 60_000;
-  if (inGap && vipWriting && h.lastUnboughtUsd != null && priceUsd >= h.lastUnboughtUsd)
-    return `Your $${h.lastUnboughtUsd} offer from ${Math.max(1, Math.round((now - h.lastPaidAt) / 60_000))} min ago is still locked. For him now: one smaller single below $${h.lastUnboughtUsd} that answers exactly what he just said, his words as the caption.`;
   if (inGap && !vipWriting)
     return `Your last paid offer went out ${Math.max(1, Math.round((now - h.lastPaidAt) / 60_000))} min ago and he has not bought it. No second paid offer within ${UNBOUGHT_GAP_MINUTES} minutes: let him look at it. Answer him in words and mention the locked one only if he brings it up.`;
   const run = h.unboughtRun ?? 0;
@@ -454,12 +414,8 @@ export function photoRefusal(kind, h, now, priceUsd, rules, firstBuyer = false) 
   // Only within FORMAT_SWITCH_HOURS of the last offer, and never a dead end: once both kinds went unbought, either may go.
   const unboughtSingles = (h.unboughtRun ?? 0) - (h.unboughtPacks ?? 0);
   const fresh = h.lastPaidAt && now - h.lastPaidAt < FORMAT_SWITCH_HOURS * 3600_000;
-  // A fan who may not get packs yet (packRefusal) is never told to send one: his next single is cheaper instead, or the lowest price.
-  if (fresh && !isPack && unboughtSingles >= MAX_UNBOUGHT_PAID_RUN && (h.unboughtPacks ?? 0) < MAX_UNBOUGHT_PAID_RUN && !packsAllowed(h)) {
-    const last = h.lastUnboughtSingleUsd;
-    if (last != null && last > rules.minPriceUsd && priceUsd >= last)
-      return `He has not bought your last ${unboughtSingles} paid singles. Not the same again: ask him what he wants to see and match it with one cheaper single (below $${last}; nude: true if he wants more skin).`;
-  } else if (fresh && !isPack && unboughtSingles >= MAX_UNBOUGHT_PAID_RUN && (h.unboughtPacks ?? 0) < MAX_UNBOUGHT_PAID_RUN)
+  // A fan who may not get packs yet (packRefusal) is never told to send one; his next single may go at any price (owner, 29 Nov 2026: no price limit).
+  if (fresh && !isPack && unboughtSingles >= MAX_UNBOUGHT_PAID_RUN && (h.unboughtPacks ?? 0) < MAX_UNBOUGHT_PAID_RUN && packsAllowed(h))
     return `He has not bought your last ${unboughtSingles} paid singles. Not another single: change the format (send_ppv_pack with a free preview), or ask him what he wants to see and match it (nude: true if he wants more skin). Never more of the same.`;
   if (fresh && isPack && (h.unboughtPacks ?? 0) >= MAX_UNBOUGHT_PAID_RUN && unboughtSingles < MAX_UNBOUGHT_PAID_RUN)
     return `He has not bought your last ${h.unboughtPacks} packs. Not another pack: try one small single of exactly what he asked for, at a lower price.`;

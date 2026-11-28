@@ -78,7 +78,7 @@ export const TOOLS = [
       properties: {
         kind: { type: "string", enum: ["free", "paid"] },
         text: { type: "string", description: "One short line that says nothing about what is in the photo." },
-        price_usd: { type: "integer", minimum: 3, maximum: 100, description: "Only for kind paid." },
+        price_usd: { type: "integer", minimum: 3, description: "Only for kind paid. No upper limit: as high as you judge he will pay." },
         nude: { type: "boolean", description: "True only if the chat already promised him a nude." },
         wants: { type: "array", maxItems: 3, items: { type: "string" }, description: "What he asked to see, as one to three plain English keywords (for example \"ass\", \"breasts\", \"face\", \"wet\", \"lingerie\", \"legs\", \"kitchen\"). Leave out when he asked for nothing specific." },
       },
@@ -95,7 +95,7 @@ export const TOOLS = [
       properties: {
         count: { type: "integer", minimum: 2, maximum: 6, description: "Paid photos in the pack, not counting the free preview." },
         text: { type: "string", description: "One short line that says nothing about what is in the photos." },
-        price_usd: { type: "integer", minimum: 5, maximum: 200, description: "Price of the whole pack." },
+        price_usd: { type: "integer", minimum: 5, description: "Price of the whole pack. No upper limit: as high as you judge he will pay." },
         nude: { type: "boolean", description: "True only if the chat already promised him a nude." },
         wants: { type: "array", maxItems: 3, items: { type: "string" }, description: "What he asked to see, as one to three plain English keywords. Leave out when he asked for nothing specific." },
       },
@@ -1214,9 +1214,9 @@ export class JobTools {
     if (this.thanks) return refuse("No paid photo in a thank-you for his tip: the next offer waits until he flirts again. Stop here.");
     const count = Number(args.count);
     const priceUsd = Number(args.price_usd);
-    const maxPack = rules.packMaxPriceUsd ?? 40;
     if (!Number.isInteger(count) || count < 2 || count > 6) return refuse("Choose 2 to 6 photos.");
-    if (!Number.isInteger(priceUsd) || priceUsd < 5 || priceUsd > maxPack) return refuse(`Choose a whole-dollar pack price from 5 to ${maxPack}.`);
+    // Owner, 29 Nov 2026: no price limit; only a whole-dollar price of at least $5.
+    if (!Number.isInteger(priceUsd) || priceUsd < 5) return refuse("Choose a whole-dollar pack price of at least 5.");
     if (isHandedOver(await api.getNotes(fanUuid), this.now())) return refuse("This chat is with a person. Stop here.");
     const gate = await this.gate();
     if (!gate.ok) return refuse(gate.reason ?? "Not allowed now. Stop here.");
