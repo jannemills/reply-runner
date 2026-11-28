@@ -405,8 +405,12 @@ export function photoRefusal(kind, h, now, priceUsd, rules, firstBuyer = false) 
   // Review, 24 Nov 2026 (evening): $5 then $4 six minutes apart, $4 then $3 in three, $8 then $7 in four, none bought. A paid offer he has not bought
   // blocks the next one for UNBOUGHT_GAP_MINUTES: he has to look at it first.
   const inGap = !h.payIntent && (h.unboughtRun ?? 0) >= 1 && h.lastPaidAt && now - h.lastPaidAt < UNBOUGHT_GAP_MINUTES * 60_000;
-  const vipWriting = Boolean(h.vip) && !isPack && (h.unboughtRun ?? 0) === 1 && Boolean(h.lastFanAt) && now - h.lastFanAt < LIVE_FAN_MINUTES * 60_000;
-  if (inGap && !vipWriting)
+  // 2-h review, 28 Nov 2026: a hot new fan wrote four explicit lines next to a locked $4 and got three lines pointing at it, because the
+  // stall step (lockedStall) was still inside the 20-minute gap. The stall step is one smaller single for a fan who keeps writing; it skips the gap.
+  const live1 = !isPack && (h.unboughtRun ?? 0) === 1 && Boolean(h.lastFanAt) && now - h.lastFanAt < LIVE_FAN_MINUTES * 60_000;
+  const vipWriting = Boolean(h.vip) && live1;
+  const stallStep = Boolean(h.stallStep) && live1;
+  if (inGap && !vipWriting && !stallStep)
     return `Your last paid offer went out ${Math.max(1, Math.round((now - h.lastPaidAt) / 60_000))} min ago and he has not bought it. No second paid offer within ${UNBOUGHT_GAP_MINUTES} minutes: let him look at it. Answer him in words and mention the locked one only if he brings it up.`;
   const run = h.unboughtRun ?? 0;
   const paused = !h.payIntent && run >= MAX_UNBOUGHT_PAID_RUN && h.lastPaidAt && now - h.lastPaidAt < UNBOUGHT_PAUSE_HOURS * 3600_000;
@@ -563,7 +567,7 @@ export function freeTalkRun(messagesNewestFirst, fanUuid) {
 export const STALL_MAX_HOURS = 6;
 export const STALL_MIN_FAN = 2;
 export const STALL_MIN_HER = 2;
-export const STALL_MAX_HER = 4; // after this many word-only answers the check stops, so a quiet chat is never refused forever
+export const STALL_MAX_HER = 6; // after this many word-only answers the check stops, so a quiet chat is never refused forever (was 4; 2-h review 28 Nov: the 20-min gap blocked the step until the window had passed)
 
 /**
  * Her newest one-to-one photo message is a paid offer he has not bought, and since then only words passed: how many messages he wrote
