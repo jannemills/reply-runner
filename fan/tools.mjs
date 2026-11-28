@@ -501,7 +501,7 @@ export class JobTools {
         const byLevel = [0, 1, 2, 3].map((l) => paidLeftList.filter((p) => p.level === l).length);
         const levelText = byLevel.some(Boolean) ? `\nUnseen paid photos by how much they show: ${byLevel[0]} dressed, ${byLevel[1]} lingerie or underwear, ${byLevel[2]} nude, ${byLevel[3]} fully explicit. Promise only what is there.` : "";
         const boughtText = history.lastBought
-          ? `\nHis last purchase: $${history.lastBought.usd}${history.lastBought.count > 1 ? ` for ${history.lastBought.count} photos` : ""}, ${when(history.lastBought.at)} UTC. Right after a purchase the next offer costs no more than that; raise by a dollar or two another day.`
+          ? `\nHis last purchase: $${history.lastBought.usd}${history.lastBought.count > 1 ? ` for ${history.lastBought.count} photos` : ""}, ${when(history.lastBought.at)} UTC. There is no price limit: if he bought without hesitating, the same price again is a miss, so price the next offer higher (or a pack with a preview), as far as you feel he will pay. Hold or lower it only after he left an offer locked, objected to a price or hinted at his budget.`
           : "";
         return ok(`${profileText(insights, history, this.rules)}\n${photos}${levelText}${openText}${boughtText}${holdText}`);
       }

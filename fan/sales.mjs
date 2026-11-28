@@ -381,7 +381,7 @@ export function photoRefusal(kind, h, now, priceUsd, rules, firstBuyer = false) 
   const isPack = kind === "pack";
   if (kind === "pack") kind = "paid";
   if (kind === "free" && h.freeStreak >= (h.freeStreakLimit ?? MAX_FREE_STREAK))
-    return `He has had ${h.freeStreak} free photo messages in a row with no paid offer after them. No more free ones now: send a small paid single of what he asked for (at or below his last price), then a free bonus when he buys.`;
+    return `He has had ${h.freeStreak} free photo messages in a row with no paid offer after them. No more free ones now: send a paid single of what he asked for, priced from what he has paid (no higher than that if he left that price locked), then a free bonus when he buys.`;
   if (kind === "free" && h.freeLastHour >= (h.freeHourLimit ?? FREE_PER_HOUR))
     return `He has had ${h.freeLastHour} free photos in the last hour with no paid offer after them. No more free ones now: if he is warm, this photo is the priced step (send_photo kind paid or send_ppv_pack, his own words as the caption). If a paid offer is refused too, answer in words only.`;
   // fv-17 check, 28 Nov 2026: a $0 fan who asked for something free twice got only the locked offer and went quiet. One who never had a free
