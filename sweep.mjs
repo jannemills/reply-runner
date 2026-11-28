@@ -44,11 +44,11 @@ if (res.status === 404) {
     const posted = await fetch(`${WORKER_URL}/sweep`, { method: "POST", headers, body: JSON.stringify(result) });
     console.log(`sweep posted: ${posted.status}, research only, ${result.candidates.length} waiting`);
   } else {
-  // Review, 28 Nov 2026: fans on "ignore" subscribed again, wrote within minutes and got no answer. One who subscribed, followed or
-  // came back in the last IGNORE_LIFT_HOURS and has had no personal message from her since comes off the list for one more try
-  // (at most once a week per fan, never the fans in ctx.noLift).
+  // Review, 28 Nov 2026: a fan on "ignore" who subscribed again was taken off the list for one more try. Owner, 29 Nov 2026: "it should
+  // still be in ignore": nobody leaves "ignore" automatically any more. IGNORE_LIFT_ON stays false; only the owner takes a fan off.
+  const IGNORE_LIFT_ON = false;
   try {
-    if (ctx.ignoreListUuid) {
+    if (IGNORE_LIFT_ON && ctx.ignoreListUuid) {
       const never = new Set([...(ctx.excluded ?? []), ...(ctx.noLift ?? [])]);
       const now = Date.now();
       const back = (await api.listAllFans())
