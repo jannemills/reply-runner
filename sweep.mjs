@@ -56,7 +56,14 @@ if (res.status === 404) {
         .slice(0, 10);
       for (const f of back) {
         const messages = await api.fetchMessages(f.uuid);
-        const joined = joinedAt(messages);
+        // Fanvue sends no welcome message for some re-subscriptions (vertical-heron-71, 27 Nov 2026): the subscription's own start date counts too.
+        let joined = joinedAt(messages);
+        if (!joined || now - joined > IGNORE_LIFT_HOURS * 3600_000) {
+          const sub = (await api.getFanInsights(f.uuid).catch(() => null))?.subscription;
+          const started = Math.max(Date.parse(sub?.currentSubscriptionStartedAt ?? "") || 0, Date.parse(sub?.createdAt ?? "") || 0, Date.parse(sub?.startedAt ?? "") || 0);
+          // Only a subscription that began after her last personal message is a coming back.
+          joined = started && started <= now ? started : 0;
+        }
         if (!joined || now - joined > IGNORE_LIFT_HOURS * 3600_000) continue;
         const herSince = messages.some((m) => m.sender.uuid !== f.uuid && m.type === "SINGLE_RECIPIENT" && Date.parse(m.sentAt) > joined);
         if (herSince) continue;
