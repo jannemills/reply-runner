@@ -482,6 +482,11 @@ export function pickPhoto(pool, kind, h, nude, random, vip = false, wants = []) 
   const pool0 = kind !== "paid" && fresh.length ? fresh : candidates;
   const preferred = nude ? pool0.filter((p) => p.nude) : pool0;
   let from = preferred.length ? preferred : pool0;
+  // Owner, 29 Nov 2026: with no nude left for him, the closest one goes out (the most revealing he has not had), never a "we don't have".
+  if (nude && !preferred.length) {
+    const top = Math.max(-1, ...pool0.map((p) => p.level ?? -1));
+    if (top >= 0) from = pool0.filter((p) => (p.level ?? -1) === top);
+  }
   // What he asked to see: the photos that answer most of his keywords (review, 28 Nov 2026).
   if (wants.length) {
     const best = Math.max(0, ...from.map((p) => wantScore(p, wants)));

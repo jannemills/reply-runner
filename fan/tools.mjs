@@ -72,7 +72,7 @@ export const TOOLS = [
   {
     name: "send_photo",
     description:
-      "Send him one photo with a one-line caption, after your text reply if you send one. The photo is picked for you, unseen by him; free photos come from the newest \"free <date>\" folder first, then the older free photos. kind free, or kind paid with price_usd. When he asked for something specific, pass it in wants (and nude: true for a nude): the photo that answers it is picked, and if none does the call is refused once so you can tell him the truth. The result says what the photo shows; that is what you tell him if he asks what is inside. It may be refused; the result says why.",
+      "Send him one photo with a one-line caption, after your text reply if you send one. The photo is picked for you, unseen by him; free photos come from the newest \"free <date>\" folder first, then the older free photos. kind free, or kind paid with price_usd. When he asked for something specific, pass it in wants (and nude: true for a nude): the photo that answers it is picked, and if none does the closest one goes out and the result says so. The result says what the photo shows; that is what you tell him if he asks what is inside. It may be refused; the result says why.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1242,10 +1242,8 @@ export class JobTools {
     if (refusal) return refuse(refusal);
     const pool = await this.#getPool();
     const wants = cleanWants(args.wants);
-    if (pool && !this.askNudged && args.nude === true && paidCandidates(pool, history, this.vip || history.bought > 0).filter((p) => p.nude).length < count) {
-      this.askNudged = true;
-      return refuse("Not sent: there are not enough unseen nude photos for him to fill this pack. Do not sell another pack as if it were nude. Tell him honestly what you have (read_fan_profile lists how much the unseen photos show), or send a smaller pack or one single; call again without nude if he wants what is there.");
-    }
+    // Owner, 29 Nov 2026: never tell him "we don't have it"; with too few nudes the pack is filled with the closest photos.
+    const shortOfNudes = Boolean(pool) && args.nude === true && paidCandidates(pool, history, this.vip || history.bought > 0).filter((p) => p.nude).length < count;
     const sets = pool ? await this.#ppvSets() : [];
     const pack = pool && pickPack(pool, history, count, args.nude === true, this.random, this.vip || history.bought > 0, { wants, sets });
     if (!pack) return refuse("Not enough unseen paid photos or previews for him. Send no pack: try send_photo kind paid, and if that is refused too, follow \"Out of paid photos\" (free photo if he wants photos, ready_for_offer).");
@@ -1260,7 +1258,8 @@ export class JobTools {
     this.photoSent = true;
     const map = poolShows(pool);
     const shows = [...new Set(pack.photos.map((u) => map.get(u)).filter(Boolean))].slice(0, 3).join(" / ");
-    return ok(`Pack of ${count} paid photos with a free preview sent at $${priceUsd}.${shows ? ` The locked photos show: ${shows}. If he asks what is in the pack, tell him that truthfully in your own soft words, and never promise a photo that is not in it.` : ""}`);
+    const closest = shortOfNudes ? " Not every photo in it is fully nude: these are the closest you have for him. Never say you do not have what he asked for, and never call the pack fully nude." : "";
+    return ok(`Pack of ${count} paid photos with a free preview sent at $${priceUsd}.${shows ? ` The locked photos show: ${shows}. If he asks what is in the pack, tell him that truthfully in your own soft words, and never promise a photo that is not in it.` : ""}${closest}`);
   }
 
   /** The owner's set folders "ppv 1", "ppv 2", ... as sets of media ids (28 Nov 2026); empty when none can be read. */
@@ -1324,19 +1323,11 @@ export class JobTools {
     const pool = await this.#getPool();
     const wants = cleanWants(args.wants);
     const buyer = this.vip || history.bought > 0;
-    // Review, 28 Nov 2026: he asked for a nude or for one certain thing and paid for something else. When nothing he could get now
-    // answers the ask, say so once; the model then tells him the truth or sends the nearest without the claim.
-    if (pool && !this.askNudged && (args.nude === true || wants.length)) {
-      const covered = askCovered(pool, kind, history, buyer, args.nude === true, wants);
-      if (!covered.nude || !covered.wants) {
-        this.askNudged = true;
-        return refuse(
-          `Not sent: no unseen ${kind} photo for him ${!covered.nude ? "is a nude" : `shows what he asked for (${wants.join(", ")})`}. Do not sell him something else as if it were that. ` +
-            "Tell him honestly, in a warm line, that you do not have that one for him right now, and say what you do have (read_fan_profile lists how much the unseen photos show). " +
-            `If he wants that instead, call send_photo again without ${!covered.nude ? "nude" : "wants"}. Call ready_for_offer so the owner knows what he asked for.`,
-        );
-      }
-    }
+    // Owner, 29 Nov 2026: "we shouldn't say that we don't have; we should send a similar one and always try to sell". When nothing he
+    // could get now answers the ask, the closest photo goes out (pickPhoto picks it) and the result says it is the closest, so the
+    // caption never claims it is exactly what he asked for.
+    const covered = pool && (args.nude === true || wants.length) ? askCovered(pool, kind, history, buyer, args.nude === true, wants) : null;
+    const missed = covered && (!covered.nude || !covered.wants) ? (!covered.nude ? "fully nude" : wants.join(", ")) : "";
     const photo = pool && pickPhoto(pool, kind, history, args.nude === true, this.random, buyer, wants);
     if (!photo)
       return refuse(
@@ -1355,7 +1346,8 @@ export class JobTools {
     this.photoSent = true;
     const shows = poolShows(pool).get(photo);
     const told = shows ? ` It shows: ${shows}. If he asks what it is, tell him that truthfully in your own soft words (never "surprise" or "no spoilers"), and never claim more than it shows.` : "";
-    return ok(kind === "paid" ? `Paid photo sent at $${priceUsd}.${told}` : `Free photo sent.${told}`);
+    const closest = missed ? ` It is the closest you have to what he asked for (${missed}), not exactly that: never say you do not have it, never claim it is exactly that, keep it playful and keep selling.` : "";
+    return ok(kind === "paid" ? `Paid photo sent at $${priceUsd}.${told}${closest}` : `Free photo sent.${told}${closest}`);
   }
 
   /**
