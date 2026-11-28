@@ -3,7 +3,7 @@
 // Never print the job, the chat or Claude's output: this log is public.
 import { createApi } from "./fan/api.mjs";
 import { FALLBACK, runAgent, runFilter } from "./fan/claude.mjs";
-import { answeredSince, cameBackAt, freePhotoSince, herLastTypedAt, formatChat, isHandedOver, justJoined, lowSignalKind, needsReply, newCreatorMessages, newFanMessages, newestPersonal, reactedTo, researchNeedsReply, splitNotes, stillNewest, unansweredRuns } from "./fan/chat.mjs";
+import { answeredSince, cameBackAt, freePhotoSince, herLastTypedAt, formatChat, isHandedOver, justJoined, lowSignalKind, needsReply, newCreatorMessages, newFanMessages, newestPersonal, reactedTo, researchNeedsReply, splitNotes, stillNewest, unansweredRuns, quietStarter } from "./fan/chat.mjs";
 import { classifyPhoto, fanPhotoMessages } from "./fan/vision.mjs";
 import { startToolServer } from "./fan/mcp.mjs";
 import { JobTools, RESEARCH_TOOLS, TOOLS } from "./fan/tools.mjs";
@@ -157,6 +157,7 @@ if (jobRes.status === 404) {
       !wrote && !thanks && !reaction && !engaged && !!job.reengage && !!newest && newest.sender.uuid !== fanUuid && !openerTaken &&
       quietNeededHours > 0 && quietMs >= quietNeededHours * 3600_000;
     const followUp = !thanks && !reaction && !engaged && !reengage && !!job.followUpAfter && stillNewest(messages, job.followUpAfter);
+    const quietFollowUp = followUp && !job.noSale && quietStarter(messages, fanUuid);
     if (!wrote && !followUp && !thanks && !reaction && !engaged && !reengage) return void (await post("", { done: true, skipped: "answered" })); // someone answered him by hand
     // Chat review, 14 Nov 2026: at most two unanswered messages in a row from her before he writes again (a check-in the owner asked for still goes).
     const ownerAsked = !!job.reengage && job.reengage.quietHours < 0.1;
@@ -208,6 +209,8 @@ if (jobRes.status === 404) {
     const isUsa = !!job.usaListUuid && (await usaP).includes(job.usaListUuid);
     if (isUsa)
       agent.prompt = `${agent.prompt}\n\nHe is on your English list: write to him in English, also if earlier messages or automations to him were in Serbian, unless he himself writes to you in another language.`;
+    if (quietFollowUp)
+      agent.prompt = `${agent.prompt}\n\nHe wrote once or twice and went quiet after your answer, and he has never had a free photo from you. This follow-up may be one free photo or selfie (send_photo kind free or send_selfie) with a few playful words in his language as the caption, instead of another question. Never a paid one here.`;
 
     // Owner, 17 Nov 2026 (token budget): his last 20 messages and her notes go into the first prompt, in the same format read_chat uses,
     // so the model needs no read_chat/read_memory turns. The tools stay for older context.
@@ -229,7 +232,7 @@ if (jobRes.status === 404) {
       fanUuid,
       newestUuid: newestPersonal(messages)?.uuid,
       followUp: followUp || reengage || (!!engaged && !hasWritten), // no photos in these...
-      freeHook: ((reengage || !!engaged) && !hasWritten) || (reengage && !!backAt), // ...except one free photo or selfie as the hook for a fan who never wrote or just came back (owner, 28 Nov 2026)
+      freeHook: ((reengage || !!engaged) && !hasWritten) || (reengage && !!backAt) || quietFollowUp, // ...except one free photo or selfie as the hook for a fan who never wrote, just came back (owner, 28 Nov 2026) or wrote once or twice and went quiet (fv-17 check)
       thanks,
       tipGift: thanks && !job.tip?.purchase, // a tip, not a purchase: the thank-you may carry free photos (owner, 19 Nov 2026; free stock only since 28 Nov)
       noSale: !!job.noSale,
@@ -247,6 +250,14 @@ if (jobRes.status === 404) {
         } catch {
           return { ok: false, reason: "Could not check. Stop here." };
         }
+      },
+      // fv-17 check, 28 Nov 2026: lines already sent to other fans. Hashes only; a failed check counts as "not used".
+      lines: {
+        check: async (hashes) => {
+          const res = await post("/lines", { mode: "check", hashes });
+          return res.ok ? !!(await res.json()).used : false;
+        },
+        add: async (hashes) => void (await post("/lines", { mode: "add", hashes })),
       },
     });
     const server = await startToolServer(tools, TOOLS);

@@ -1,4 +1,5 @@
 // Reading and writing a chat: how a conversation looks to Claude, what may be sent, and the bot's notes in Fanvue.
+import { createHash } from "node:crypto";
 
 const isAutomatedOrBroadcast = (m) => m.type === "BROADCAST" || m.type.startsWith("AUTOMATED");
 
@@ -188,14 +189,48 @@ const plainWords = (text) =>
  * Returns the repeated clause with the time she first sent it, or null.
  */
 export function repeatedLine(reply, herEarlier) {
-  const old = herEarlier.map((m) => ({ words: new Set(plainWords(m.text ?? "")), at: m.sentAt })).filter((m) => m.words.size >= 4);
+  const old = herEarlier.map((m) => ({ words: new Set(plainWords(m.text ?? "")), grams: shingles(m.text ?? "", REPEAT_RUN), at: m.sentAt })).filter((m) => m.words.size >= 4);
   for (const clause of reply.split(/[\n.?!…]+/)) {
     const words = plainWords(clause);
     if (words.length < 4) continue;
     const hit = old.find((m) => words.filter((w) => m.words.has(w)).length / words.length >= 0.85);
     if (hit) return { clause: clause.trim(), at: hit.at };
   }
+  // fv-17 check, 28 Nov 2026: "the one i kept for you" went out 3 times in 6 minutes inside longer sentences, which the clause check missed.
+  // A run of REPEAT_RUN words in a row that she already sent him is a repeat too.
+  for (const gram of shingles(reply, REPEAT_RUN)) {
+    const hit = old.find((m) => m.grams.has(gram));
+    if (hit) return { clause: gram, at: hit.at };
+  }
   return null;
+}
+
+/** Five words in a row: long enough to be her line, short enough to catch it inside another sentence. */
+export const REPEAT_RUN = 5;
+/** Six words in a row for lines across fans, so that common short phrases ("what are you up to") never count. */
+export const CROSS_FAN_RUN = 6;
+
+/**
+ * fv-17 check, 28 Nov 2026: fans who wrote once or twice and went quiet after her answer got only text follow-ups, never the free hook
+ * that silent joiners get. True when he has written at most twice and her side never sent him a free photo in this chat.
+ */
+export function quietStarter(messages, fanUuid) {
+  const his = messages.filter((m) => m.sender.uuid === fanUuid).length;
+  const hadFree = messages.some((m) => m.sender.uuid !== fanUuid && m.type === "SINGLE_RECIPIENT" && m.mediaUuids?.length && !m.pricing);
+  return his >= 1 && his <= 2 && !hadFree;
+}
+
+/** Hashes of the six-word runs of a reply, for the across-fans check: the Worker only ever sees these, never the text. */
+export function lineHashes(text) {
+  return [...shingles(text, CROSS_FAN_RUN)].slice(0, 60).map((g) => createHash("sha256").update(g).digest("hex").slice(0, 16));
+}
+
+/** Every run of n words in a row (plain words: no case, accents or punctuation). */
+export function shingles(text, n) {
+  const words = plainWords(text);
+  const out = new Set();
+  for (let i = 0; i + n <= words.length; i++) out.add(words.slice(i, i + n).join(" "));
+  return out;
 }
 
 const MAX_REPLY_PARTS = 3;

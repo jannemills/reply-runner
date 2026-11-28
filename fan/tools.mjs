@@ -13,6 +13,7 @@ import { replacementDue, withReplacement,
   buyerNudgeDue,
   withBuyerNudge,
   repeatedLine,
+  lineHashes,
   splitNotes,
   splitReply,
   stillNewest,
@@ -361,7 +362,10 @@ export class JobTools {
    * @param {string=} o.ignoreListUuid
    * @param {() => Promise<{ok: boolean, reason?: string}>} o.gate asks the Worker whether sending is still allowed (pause, daily cap)
    */
-  constructor({ api, fanUuid, newestUuid, followUp, freeHook, thanks, tipGift, noSale, vip, trimChat, research, voice, speakFn, sendAt, rules, usaListUuid, ignoreListUuid, gate, sleep, now, random }) {
+  constructor({ api, fanUuid, newestUuid, followUp, freeHook, thanks, tipGift, noSale, vip, trimChat, research, voice, speakFn, sendAt, rules, usaListUuid, ignoreListUuid, gate, lines, sleep, now, random }) {
+    // fv-17 check, 28 Nov 2026: the same sentence went to several fans within hours. lines.check(hashes) says whether one of these
+    // six-word runs went to any fan in the last 48 h; lines.add(hashes) records a sent reply. Only hashes leave the runner, never text.
+    this.lines = lines ?? null;
     this.voice = !!voice; // owner, 21 Nov 2026: this fan gets short Serbian lines as voice notes (VOICE_FAN_UUIDS)
     this.speakFn = speakFn ?? speak;
     this.api = api;
@@ -782,6 +786,17 @@ export class JobTools {
       }
     }
 
+    // fv-17 check, 28 Nov 2026: one Black Friday sentence went word for word to 3 fans, one opener line to 2. Refused twice at most per
+    // job, and an unreachable check never blocks, so he is never left unanswered.
+    const hashes = this.research || this.voice ? [] : lineHashes(text);
+    if (this.lines && hashes.length && (this.crossFanRefusals ??= 0) < 2) {
+      const used = await this.lines.check(hashes).catch(() => false);
+      if (used) {
+        this.crossFanRefusals += 1;
+        return refuse("Not sent: this line, word for word, already went to another fan in the last two days, and fans compare. Say it fresh for him, in your own words and about what he just said, and call send_reply again.");
+      }
+    }
+
     // Owner, 21 Nov 2026: a voice fan gets his short lines as audio. At most 2-3 words; a longer reply is sent back once to be
     // shortened, then goes out as text so he is never left unanswered. If Wiro or the upload fails, the same words go out as text.
     if (this.voice && !this.research) {
@@ -804,6 +819,7 @@ export class JobTools {
       if (!this.sentUuid || !stillNewest(await api.fetchMessages(fanUuid), this.sentUuid)) break;
       await this.#sendPart(part);
     }
+    if (this.lines && hashes.length) await this.lines.add(hashes).catch(() => {});
     await api.putNotes(fanUuid, withReplyCount(await api.getNotes(fanUuid))).catch(() => {});
     return ok("Sent.");
   }

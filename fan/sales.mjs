@@ -31,6 +31,9 @@ export const REOFFER_COOLDOWN_HOURS = 24;
 // Review after the 27 Nov fixes (11:14-18:05 UTC): a fan got 2 free photos within 12 minutes of a locked $5 pack he had not opened,
 // which teaches him to wait for free ones. No free photo while a paid offer from the last FREE_AFTER_UNBOUGHT_MINUTES is unopened.
 export const FREE_AFTER_UNBOUGHT_MINUTES = 30;
+// fv-17 check, 28 Nov 2026 (owner yes, 29 Nov): a new $0 fan's very first paid offer went out at $6 and stayed locked, like the other
+// first offers above $5 in that link's chats. His first paid single ever is small, at most this; later offers are the model's call as before.
+export const FIRST_OFFER_MAX_USD = 5;
 // Same review: non-VIP low spenders left $5-7 packs of 4 locked (one got 4 packs in 3 h and bought only a $4 single, twice tipping
 // instead of unlocking); packs sold to the VIP. A non-VIP gets singles until he has bought in this chat, and a pack then costs at most
 // PACK_OVER_SINGLE_USD above his last bought single.
@@ -293,7 +296,10 @@ export function photoRefusal(kind, h, now, priceUsd, rules, firstBuyer = false) 
     return `He has had ${h.freeStreak} free photo messages in a row with no paid offer after them. No more free ones now: send a small paid single of what he asked for (at or below his last price), then a free bonus when he buys.`;
   if (kind === "free" && h.freeLastHour >= (h.freeHourLimit ?? FREE_PER_HOUR))
     return `He has had ${h.freeLastHour} free photos in the last hour with no paid offer after them. No more free ones now: if he is warm, this photo is the priced step (send_photo kind paid or send_ppv_pack, his own words as the caption). If a paid offer is refused too, answer in words only.`;
-  if (kind === "free" && !h.thanks && (h.unboughtRun ?? 0) >= 1 && h.lastPaidAt && now - h.lastPaidAt < FREE_AFTER_UNBOUGHT_MINUTES * 60_000)
+  // fv-17 check, 28 Nov 2026: a $0 fan who asked for something free twice got only the locked offer and went quiet. One who never had a free
+  // photo may get one next to the locked offer (owner, 26 Nov: two free, then paid); the 30-minute wait is for fans who already had free ones.
+  const neverHadFree = firstBuyer && (h.freePhotos ?? 0) === 0;
+  if (kind === "free" && !h.thanks && !neverHadFree && (h.unboughtRun ?? 0) >= 1 && h.lastPaidAt && now - h.lastPaidAt < FREE_AFTER_UNBOUGHT_MINUTES * 60_000)
     return `Your paid offer from ${Math.max(1, Math.round((now - h.lastPaidAt) / 60_000))} min ago is still locked. No free photo now: a free one next to it teaches him to wait. Answer what he said in words; mention the locked one at most once, and never again after you already pointed him to it.`;
   if (kind === "free") {
     if (h.lastFreeAt && now - h.lastFreeAt < rules.freePhotoDays * DAY_MS)
@@ -303,6 +309,8 @@ export function photoRefusal(kind, h, now, priceUsd, rules, firstBuyer = false) 
   // Owner, 28 Nov 2026: no minimum chat age before the first paid offer (was 10 minutes, 26 Nov). Whether he is ready is the model's call.
   if (!Number.isInteger(priceUsd) || priceUsd < rules.minPriceUsd || priceUsd > rules.maxPriceUsd)
     return `Choose a whole-dollar price from ${rules.minPriceUsd} to ${rules.maxPriceUsd}.`;
+  if (!isPack && firstBuyer && (h.paidPhotos ?? 0) === 0 && priceUsd > FIRST_OFFER_MAX_USD)
+    return `This is his first paid offer ever and he has never paid: keep it small and easy, at most $${FIRST_OFFER_MAX_USD}, his own words as the caption. Bigger first offers stayed locked.`;
   // Chat review, 14 Nov 2026: jumps of 20-50% right after a purchase sold 0 of 4. A single goes at most $5 (or 15%) above his last bought single.
   if (!isPack && h.lastBoughtSingleUsd != null) {
     const anchor = h.priceAnchorUsd ?? 0;
