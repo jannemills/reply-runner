@@ -261,14 +261,21 @@ export function pickPack(pool, h, count, nude, random, vip = false, { wants = []
   if (wanted.length >= count) rest = wanted;
   // Owner's vault folders "ppv 1", "ppv 2", ... (28 Nov 2026) are sets from one scene: a pack comes from one set when a set has enough left for him.
   const whole = sets
-    .map((set) => rest.filter((p) => set.has(p.uuid)))
-    .filter((members) => members.length >= count);
-  if (whole.length) rest = whole[Math.floor(random() * whole.length)];
+    .map((set) => ({ set, members: rest.filter((p) => set.has(p.uuid)) }))
+    .filter(({ members }) => members.length >= count);
+  const chosen = whole.length ? whole[Math.floor(random() * whole.length)] : null;
+  if (chosen) rest = chosen.members;
   const preview = previews[Math.floor(random() * previews.length)].uuid;
   const left = [...rest];
   const photos = [];
   while (photos.length < count) photos.push(left.splice(Math.floor(random() * left.length), 1)[0].uuid);
-  return { preview, photos };
+  return chosen ? { preview, photos, set: chosen.set } : { preview, photos };
+}
+
+/** A set folder is "ppv 3" or "ppv 3 (what it shows)" (29 Nov 2026): the text in brackets, "" without one, null for any other folder. */
+export function ppvSetLabel(name) {
+  const m = /^ppv\s+\d+\s*(?:\((.*)\))?$/i.exec(String(name ?? "").trim());
+  return m ? (m[1] ?? "").trim() : null;
 }
 
 /** What photos this fan already got, from his chat (newest first). Mass messages that reached him count too. */

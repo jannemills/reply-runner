@@ -26,7 +26,7 @@ import { replacementDue, withReplacement, ignoreLiftDue,
 } from "./chat.mjs";
 import { withTypo } from "./typo.mjs";
 import { MAX_VOICE_WORDS, speak, spokenText, voiceName, wordCount } from "./voice.mjs";
-import { askCovered, cleanWants, poolShows, saysBusy, RETRY_AFTER_JOIN_DAYS, FREE_PER_DAY, VIP_FREE_PER_DAY, isSelfieFolder, packRefusal, buildPool, poolForFan, isFirstBuyer, freeTalkRun, sincePaidRun, lockedStall, stallDue, MAX_FREE_STREAK, VIP_MAX_FREE_STREAK, FREE_PER_HOUR, VIP_FREE_PER_HOUR, notBuyingRefusal, paidCandidates, photoRefusal, priceAnchorUsd, pickPack, pickPhoto, profileText, salesHistory, turnsAwayMoney, sendsHimAway, saysGoodbye, raisesPaying, saysCannotPay } from "./sales.mjs";
+import { askCovered, cleanWants, poolShows, saysBusy, RETRY_AFTER_JOIN_DAYS, FREE_PER_DAY, VIP_FREE_PER_DAY, isSelfieFolder, packRefusal, buildPool, poolForFan, isFirstBuyer, freeTalkRun, sincePaidRun, lockedStall, stallDue, MAX_FREE_STREAK, VIP_MAX_FREE_STREAK, FREE_PER_HOUR, VIP_FREE_PER_HOUR, notBuyingRefusal, paidCandidates, photoRefusal, priceAnchorUsd, pickPack, pickPhoto, ppvSetLabel, profileText,salesHistory, turnsAwayMoney, sendsHimAway, saysGoodbye, raisesPaying, saysCannotPay } from "./sales.mjs";
 
 const none = { type: "object", properties: {}, additionalProperties: false };
 
@@ -262,9 +262,10 @@ const refuse = (text) => ({ text, isError: true });
  * Review, 24 Nov 2026 (evening): "evo nesto malo smelije" and "ovu pazi" went out with no photo attached. A line that announces a picture
  * ("evo ...", "ovu pazi", "look at this", "here is one") must not be sent as text when no photo went out in this reply.
  * Review, 28 Nov 2026: also lines that hand something over ("here, this one's for you", "i kept it for you", a bare "for you 💋").
+ * 2-h review, 28 Nov 2026: "dann schau dir das hier an, nur für dich" went out with no photo; German, Spanish, Italian and Romanian hand-over lines added.
  */
 const HANDS_OVER =
-  /\bthis one(?:'s|’s| is)?\s+(?:just |only )?for (?:you|u)(?=\s*(?:$|[^\p{L}\s]))|\bhere,?\s+(?:this|that|it)(?:'s|’s| is)?\s+(?:one(?:'s|’s| is)?\s+)?(?:just |only )?for (?:you|u)(?=\s*(?:$|[^\p{L}\s]))|\bi\s+(?:kept|saved|picked|chose)\s+(?:it|this(?: one)?|that one|one)\s+(?:just |only )?for (?:you|u)\b|^\s*(?:just )?for (?:you|u)(?=\s*(?:$|[^\p{L}\p{N}\s,.!?]))|(?<![\p{L}])ov[au]\s+(?:je\s+)?(?:samo\s+|bas\s+|baš\s+)?za tebe(?![\p{L}])|(?<![\p{L}])(?:[cč]uvala|sa[cč]uvala)\s+(?:sam\s+(?:je|ju|ovu)\s+|(?:je|ju|ovu)\s+)(?:samo\s+|bas\s+|baš\s+)?za tebe(?![\p{L}])|\best[ae] es para ti(?![\p{L}])|\bdie ist (?:nur )?f[uü]r dich(?![\p{L}])|(?<![\p{L}])questa [eè] per te(?![\p{L}])/iu;
+  /\bthis one(?:'s|’s| is)?\s+(?:just |only )?for (?:you|u)(?=\s*(?:$|[^\p{L}\s]))|\bhere,?\s+(?:this|that|it)(?:'s|’s| is)?\s+(?:one(?:'s|’s| is)?\s+)?(?:just |only )?for (?:you|u)(?=\s*(?:$|[^\p{L}\s]))|\bi\s+(?:kept|saved|picked|chose)\s+(?:it|this(?: one)?|that one|one)\s+(?:just |only )?for (?:you|u)\b|^\s*(?:just )?for (?:you|u)(?=\s*(?:$|[^\p{L}\p{N}\s,.!?]))|(?<![\p{L}])ov[au]\s+(?:je\s+)?(?:samo\s+|bas\s+|baš\s+)?za tebe(?![\p{L}])|(?<![\p{L}])(?:[cč]uvala|sa[cč]uvala)\s+(?:sam\s+(?:je|ju|ovu)\s+|(?:je|ju|ovu)\s+)(?:samo\s+|bas\s+|baš\s+)?za tebe(?![\p{L}])|\best[ae] es para ti(?![\p{L}])|\bdie ist (?:nur )?f[uü]r dich(?![\p{L}])|(?<![\p{L}])questa [eè] per te(?![\p{L}])|\bnur f[uü]r dich(?=\s*(?:$|[^\p{L}\s]))|\bschau(?: dir)?(?: mal)? (?:das|die|die hier|das hier|hier)(?: hier)?(?: an)?\b|\bguck (?:mal|dir das)\b|\bhier(?:,)? (?:ist|hast du|f[uü]r dich)\b|\bmira (?:esta|esto|lo que)\b|\baqu[ií] (?:tienes|va|est[aá])\b|\bguarda (?:questa|qui|cosa)\b|\becco(?:la|ti| una| qui| questa)\b|\buite (?:aici|una|ce)\b|\bpoftim\b/iu;
 /**
  */
 export const announcesPhoto = (text) => HANDS_OVER.test(String(text ?? "")) ||
@@ -722,6 +723,7 @@ export class JobTools {
         const notesNow = await api.getNotes(fanUuid).catch(() => null);
         const history = await this.#history(chat);
         history.paymentHold = paymentHold(notesNow, this.now());
+        history.stallStep = true; // the stall single skips the 20-minute unbought gap (2-h review, 28 Nov 2026)
         const smaller = Math.floor(stall.priceUsd) - 1;
         const allowed = smaller >= this.rules.minPriceUsd && !photoRefusal("paid", history, this.now(), smaller, this.rules, false);
         if (allowed) {
@@ -948,6 +950,7 @@ export class JobTools {
     const history = salesHistory(messages, this.fanUuid, this.now(), this.rules);
     history.freeHourLimit = this.vip ? VIP_FREE_PER_HOUR : FREE_PER_HOUR;
     history.vip = this.vip;
+    history.stallStep = Boolean(this.stallNudged); // after the stall nudge, one smaller single may go inside the unbought gap
     history.thanks = this.thanks;
     history.payIntent = raisesPaying(newFanMessages(messages, this.fanUuid));
     history.photoAsk = asksForPhoto(newFanMessages(messages, this.fanUuid)); // review, 28 Nov 2026: his ask keeps a chatting fan sellable past three locks
@@ -1259,15 +1262,16 @@ export class JobTools {
     const map = poolShows(pool);
     const shows = [...new Set(pack.photos.map((u) => map.get(u)).filter(Boolean))].slice(0, 3).join(" / ");
     const closest = shortOfNudes ? " Not every photo in it is fully nude: these are the closest you have for him. Never say you do not have what he asked for, and never call the pack fully nude." : "";
-    return ok(`Pack of ${count} paid photos with a free preview sent at $${priceUsd}.${shows ? ` The locked photos show: ${shows}. If he asks what is in the pack, tell him that truthfully in your own soft words, and never promise a photo that is not in it.` : ""}${closest}`);
+    const scene = !pack.set ? "" : ` The locked photos are one set from the same scene and moment${pack.set.label ? `, labelled "${pack.set.label}"` : ""}. Keep what you say about them in line with that.`;
+    return ok(`Pack of ${count} paid photos with a free preview sent at $${priceUsd}.${scene}${shows ? ` The locked photos show: ${shows}. If he asks what is in the pack, tell him that truthfully in your own soft words, and never promise a photo that is not in it.` : ""}${closest}`);
   }
 
-  /** The owner's set folders "ppv 1", "ppv 2", ... as sets of media ids (28 Nov 2026); empty when none can be read. */
+  /** The owner's set folders "ppv 1 (...)", "ppv 2", ... as sets of media ids with their label (28 Nov 2026); empty when none can be read. */
   #ppvSets() {
     this.#sets ??= Promise.resolve()
       .then(() => this.api.listFolders())
-      .then((folders) => (folders ?? []).filter((f) => /^ppv\s+\d+$/i.test(String(f.name ?? "").trim())))
-      .then((named) => Promise.all(named.map((f) => this.api.listFolderMedia(f.name).then((list) => new Set(list.map((m) => m.uuid))).catch(() => new Set()))))
+      .then((folders) => (folders ?? []).filter((f) => ppvSetLabel(f.name) !== null))
+      .then((named) => Promise.all(named.map((f) => this.api.listFolderMedia(f.name).then((list) => Object.assign(new Set(list.map((m) => m.uuid)), { label: ppvSetLabel(f.name) })).catch(() => new Set()))))
       .then((sets) => sets.filter((set) => set.size))
       .catch(() => []);
     return this.#sets;
