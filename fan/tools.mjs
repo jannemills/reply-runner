@@ -26,7 +26,7 @@ import { replacementDue, withReplacement, ignoreLiftDue,
 } from "./chat.mjs";
 import { withTypo } from "./typo.mjs";
 import { MAX_VOICE_WORDS, speak, spokenText, voiceName, wordCount } from "./voice.mjs";
-import { askCovered, cleanWants, poolShows, saysBusy, RETRY_AFTER_JOIN_DAYS, FREE_PER_DAY, VIP_FREE_PER_DAY, isSelfieFolder, packRefusal, buildPool, poolForFan, isFirstBuyer, freeTalkRun, sincePaidRun, lockedStall, stallDue, priceAnswers, MAX_FREE_STREAK, VIP_MAX_FREE_STREAK, FREE_PER_HOUR, VIP_FREE_PER_HOUR, notBuyingRefusal, paidCandidates, photoRefusal, priceAnchorUsd, pickPack, pickPhoto, ppvSetLabel, profileText,salesHistory, turnsAwayMoney, sendsHimAway, saysGoodbye, raisesPaying, saysCannotPay } from "./sales.mjs";
+import { LEVEL_WORDS, askCovered, cleanWants, poolShows, saysBusy, RETRY_AFTER_JOIN_DAYS, FREE_PER_DAY, VIP_FREE_PER_DAY, isSelfieFolder, packRefusal, buildPool, poolForFan, isFirstBuyer, freeTalkRun, sincePaidRun, lockedStall, stallDue, priceAnswers, poolItem, MAX_FREE_STREAK, VIP_MAX_FREE_STREAK, FREE_PER_HOUR, VIP_FREE_PER_HOUR, notBuyingRefusal, paidCandidates, photoRefusal, priceAnchorUsd, pickPack, pickPhoto, ppvSetLabel, profileText,salesHistory, turnsAwayMoney, sendsHimAway, saysGoodbye, raisesPaying, saysCannotPay } from "./sales.mjs";
 
 const none = { type: "object", properties: {}, additionalProperties: false };
 
@@ -72,13 +72,13 @@ export const TOOLS = [
   {
     name: "send_photo",
     description:
-      "Send him one photo with a one-line caption, after your text reply if you send one. The photo is picked for you, unseen by him; free photos come from the newest \"free <date>\" folder first, then the older free photos. kind free, or kind paid with price_usd. When he asked for something specific, pass it in wants (and nude: true for a nude): the photo that answers it is picked, and if none does the closest one goes out and the result says so. The result says what the photo shows; that is what you tell him if he asks what is inside. It may be refused; the result says why.",
+      "Send him one photo with a one-line caption, after your text reply if you send one. The photo is picked for you, unseen by him; free photos come from the newest \"free <date>\" folder first, then the older free photos. kind free, or kind paid. A paid photo takes two calls (owner, 29 Nov 2026: pick the photo first, then price it): the first picks it and tells you what it shows, how bold it is, Fanvue's own suggested price for it and how he answered your last prices, and sends nothing; the second, with price_usd, sends exactly that photo. When he asked for something specific, pass it in wants (and nude: true for a nude): the photo that answers it is picked, and if none does the closest one goes out and the result says so. The result says what the photo shows; that is what you tell him if he asks what is inside. It may be refused; the result says why.",
     inputSchema: {
       type: "object",
       properties: {
         kind: { type: "string", enum: ["free", "paid"] },
         text: { type: "string", description: "One short line that says nothing about what is in the photo." },
-        price_usd: { type: "integer", minimum: 3, description: "Only for kind paid. No upper limit: as high as you judge he will pay." },
+        price_usd: { type: "integer", minimum: 3, description: "Only for kind paid, on the second call, after you saw the picked photo. No upper limit: the most you judge he will pay for exactly that photo." },
         nude: { type: "boolean", description: "True only if the chat already promised him a nude." },
         wants: { type: "array", maxItems: 3, items: { type: "string" }, description: "What he asked to see, as one to three plain English keywords (for example \"ass\", \"breasts\", \"face\", \"wet\", \"lingerie\", \"legs\", \"kitchen\"). Leave out when he asked for nothing specific." },
       },
@@ -89,17 +89,17 @@ export const TOOLS = [
   {
     name: "send_ppv_pack",
     description:
-      "Send him several paid photos in ONE message (2 to 6), with one extra photo shown to him free as the preview. All picked for you, unseen by him. Same limits as a paid send_photo (it counts as your photo for this reply). Price the whole pack: more photos, a higher price. It may be refused; the result says why.",
+      "Send him several paid photos in ONE message (2 to 6), with one extra photo shown to him free as the preview. All picked for you, unseen by him. Same limits as a paid send_photo (it counts as your photo for this reply). Two calls, like a paid send_photo: the first picks the pack and tells you what it shows and Fanvue's suggested prices, and sends nothing; the second, with price_usd, sends exactly that pack. Price the whole pack: more photos, a higher price. It may be refused; the result says why.",
     inputSchema: {
       type: "object",
       properties: {
         count: { type: "integer", minimum: 2, maximum: 6, description: "Paid photos in the pack, not counting the free preview." },
         text: { type: "string", description: "One short line that says nothing about what is in the photos." },
-        price_usd: { type: "integer", minimum: 5, description: "Price of the whole pack. No upper limit: as high as you judge he will pay." },
+        price_usd: { type: "integer", minimum: 5, description: "Price of the whole pack, on the second call, after you saw the picked pack. No upper limit: the most you judge he will pay for it." },
         nude: { type: "boolean", description: "True only if the chat already promised him a nude." },
         wants: { type: "array", maxItems: 3, items: { type: "string" }, description: "What he asked to see, as one to three plain English keywords. Leave out when he asked for nothing specific." },
       },
-      required: ["count", "text", "price_usd"],
+      required: ["count", "text"],
       additionalProperties: false,
     },
   },
@@ -356,6 +356,8 @@ export class JobTools {
   acted = false; // the model tried to send something, handed him over or ended the chat
   sentUuid = undefined; // the newest message we sent: it anchors the follow-up
   photoSent = false;
+  picked = null; // owner, 29 Nov 2026: the paid photo or pack picked first, priced on the next call
+  cheapNudged = false;
   momentSent = false;
   momentSets = 0; // sets sent in this reply
   wroteAgain = false;
@@ -786,7 +788,7 @@ export class JobTools {
           const step = spentBefore
             ? "one priced step priced for him: send_photo kind paid or send_ppv_pack with a personal caption made of his own words (for a past tipper the tip line fits too)"
             : history.freePhotos > 0
-              ? "his small, easy first unlock: send_photo kind paid, a cheap single, with his own words as the caption"
+              ? "his first unlock: send_photo kind paid, a single priced from how eager he is, with his own words as the caption"
               : "a free photo first (send_photo kind free), so the paid one can follow on his reaction";
           return refuse(
             `Not sent yet: you have written ${limit}+ messages to him since your last priced offer and the chat is still only words. Heat that is not turned into a sale now cools off. ` +
@@ -1217,10 +1219,12 @@ export class JobTools {
     if (this.noSale) return refuse("He is sold nothing after a refund or chargeback: no paid photo. Stop here.");
     if (this.thanks) return refuse("No paid photo in a thank-you for his tip: the next offer waits until he flirts again. Stop here.");
     const count = Number(args.count);
-    const priceUsd = Number(args.price_usd);
+    const priceUsd = args.price_usd === undefined ? undefined : Number(args.price_usd);
     if (!Number.isInteger(count) || count < 2 || count > 6) return refuse("Choose 2 to 6 photos.");
+    const want = JSON.stringify({ count, nude: args.nude === true, wants: cleanWants(args.wants) });
+    const ready = this.picked?.kind === "pack" && this.picked.want === want ? this.picked : null;
     // Owner, 29 Nov 2026: no price limit; only a whole-dollar price of at least $5.
-    if (!Number.isInteger(priceUsd) || priceUsd < 5) return refuse("Choose a whole-dollar pack price of at least 5.");
+    if (ready && (!Number.isInteger(priceUsd) || priceUsd < 5)) return refuse("Choose a whole-dollar pack price of at least 5 for the pack you were shown.");
     if (isHandedOver(await api.getNotes(fanUuid), this.now())) return refuse("This chat is with a person. Stop here.");
     const gate = await this.gate();
     if (!gate.ok) return refuse(gate.reason ?? "Not allowed now. Stop here.");
@@ -1242,16 +1246,39 @@ export class JobTools {
     history.paymentHold = paymentHold(await api.getNotes(fanUuid), this.now());
     const firstBuyer = isFirstBuyer(await api.getFanInsights(fanUuid).catch(() => null), history, this.vip);
     // Same waiting time as a single paid photo (no open-offer limit since 19 Nov 2026); never a pack as his first offer.
-    const refusal = photoRefusal("pack", history, this.now(), rules.minPriceUsd, rules, firstBuyer) ?? packRefusal(history, priceUsd, count, this.now()) ?? this.#paidHold(messages, history, text, priceUsd);
+    const refusal = photoRefusal("pack", history, this.now(), rules.minPriceUsd, rules, firstBuyer) ?? packRefusal(history, priceUsd, count, this.now()) ?? (ready ? this.#paidHold(messages, history, text, priceUsd) ?? this.#cheapHold(history, priceUsd) : null);
     if (refusal) return refuse(refusal);
     const pool = await this.#getPool();
+    if (ready) return this.#sendPicked(ready, text, priceUsd, pool);
     const wants = cleanWants(args.wants);
     // Owner, 29 Nov 2026: never tell him "we don't have it"; with too few nudes the pack is filled with the closest photos.
     const shortOfNudes = Boolean(pool) && args.nude === true && paidCandidates(pool, history, this.vip || history.bought > 0).filter((p) => p.nude).length < count;
     const sets = pool ? await this.#ppvSets() : [];
     const pack = pool && pickPack(pool, history, count, args.nude === true, this.random, this.vip || history.bought > 0, { wants, sets });
     if (!pack) return refuse("Not enough unseen paid photos or previews for him. Send no pack: try send_photo kind paid, and if that is refused too, follow \"Out of paid photos\" (free photo if he wants photos, ready_for_offer).");
+    this.picked = { kind: "pack", want, pack, count, shortOfNudes };
+    return ok(this.#pickText(pack.photos, pool, history, { pack: true, set: pack.set, closest: shortOfNudes ? "not every photo in it is fully nude" : "" }));
+  }
 
+  /** Owner, 29 Nov 2026: sends the photo or pack picked on the call before, at the price chosen after seeing it. */
+  async #sendPicked(picked, text, priceUsd, pool) {
+    const { api, fanUuid } = this;
+    this.picked = null;
+    if (picked.kind === "photo") {
+      if (this.replied) await this.#wait(typingDelayMs(text));
+      await api.sendPhoto(fanUuid, text, picked.uuid, priceUsd * 100);
+      this.paidSent = true;
+      await this.#noteSent([picked.uuid]);
+      const newest = (await api.fetchMessages(fanUuid).catch(() => []))[0];
+      if (newest && newest.sender.uuid !== fanUuid) this.sentUuid = newest.uuid;
+      this.replied = true;
+      this.photoSent = true;
+      const shows = poolShows(pool).get(picked.uuid);
+      const told = shows ? ` It shows: ${shows}. If he asks what it is, tell him that truthfully in your own soft words (never "surprise" or "no spoilers"), and never claim more than it shows.` : "";
+      const closest = picked.missed ? ` It is the closest you have to what he asked for (${picked.missed}), not exactly that: never say you do not have it, never claim it is exactly that, keep it playful and keep selling.` : "";
+      return ok(`Paid photo sent at $${priceUsd}.${told}${closest}`);
+    }
+    const { pack, count, shortOfNudes } = picked;
     if (this.replied) await this.#wait(typingDelayMs(text));
     await api.sendPpvPack(fanUuid, text, [pack.preview, ...pack.photos], pack.preview, priceUsd * 100);
     this.paidSent = true;
@@ -1319,14 +1346,18 @@ export class JobTools {
     const insights = await api.getFanInsights(fanUuid).catch(() => null);
     history.priceAnchorUsd = priceAnchorUsd(insights);
     const firstBuyer = isFirstBuyer(insights, history, this.vip);
-    const refusal = photoRefusal(kind, history, this.now(), priceUsd, rules, firstBuyer);
+    const wants = cleanWants(args.wants);
+    // Owner, 29 Nov 2026: a paid photo is picked first and priced after; the call with the price sends the photo it was shown.
+    const want = JSON.stringify({ nude: args.nude === true, wants });
+    const ready = kind === "paid" && this.picked?.kind === "photo" && this.picked.want === want && !history.seen.has(this.picked.uuid) ? this.picked : null;
+    const refusal = photoRefusal(kind, history, this.now(), kind === "paid" && !ready ? rules.minPriceUsd : priceUsd, rules, firstBuyer);
     if (refusal) return refuse(refusal);
-    if (kind === "paid") {
-      const held = this.#paidHold(messages, history, text, priceUsd);
+    if (ready) {
+      const held = this.#paidHold(messages, history, text, priceUsd) ?? this.#cheapHold(history, priceUsd);
       if (held) return refuse(held);
     }
     const pool = await this.#getPool();
-    const wants = cleanWants(args.wants);
+    if (ready) return this.#sendPicked(ready, text, priceUsd, pool);
     const buyer = this.vip || history.bought > 0;
     // Owner, 29 Nov 2026: "we shouldn't say that we don't have; we should send a similar one and always try to sell". When nothing he
     // could get now answers the ask, the closest photo goes out (pickPhoto picks it) and the result says it is the closest, so the
@@ -1340,6 +1371,10 @@ export class JobTools {
           ? "No unseen paid photo is left for him. Follow \"Out of paid photos\": call ready_for_offer, and if he asked for photos send a free one with send_photo kind free instead."
           : "No unseen free photo is left for him either. Send no photo; call ready_for_offer and answer him in words.",
       );
+    if (kind === "paid") {
+      this.picked = { kind: "photo", want, uuid: photo, missed };
+      return ok(this.#pickText([photo], pool, history, { closest: missed ? `the closest you have to what he asked for (${missed}), not exactly that` : "" }));
+    }
 
     if (this.replied) await this.#wait(typingDelayMs(text));
     await api.sendPhoto(fanUuid, text, photo, kind === "paid" ? priceUsd * 100 : undefined);
@@ -1353,6 +1388,35 @@ export class JobTools {
     const told = shows ? ` It shows: ${shows}. If he asks what it is, tell him that truthfully in your own soft words (never "surprise" or "no spoilers"), and never claim more than it shows.` : "";
     const closest = missed ? ` It is the closest you have to what he asked for (${missed}), not exactly that: never say you do not have it, never claim it is exactly that, keep it playful and keep selling.` : "";
     return ok(kind === "paid" ? `Paid photo sent at $${priceUsd}.${told}${closest}` : `Free photo sent.${told}${closest}`);
+  }
+
+  /** What was picked, for the price decision: what it shows, how bold, Fanvue's suggested price, his answers to her last prices. */
+  #pickText(uuids, pool, history, { pack = false, set = null, closest = "" } = {}) {
+    const items = uuids.map((u) => poolItem(pool, u)).filter(Boolean);
+    const shows = [...new Set(items.map((p) => p.shows).filter(Boolean))].slice(0, 4).join(" / ");
+    const top = Math.max(-1, ...items.map((p) => p.level ?? -1));
+    const suggested = items.map((p) => p.suggestedUsd).filter((n) => n > 0);
+    const sum = suggested.reduce((a, b) => a + b, 0);
+    const what = pack ? `pack of ${uuids.length} (plus a free preview)` : "photo";
+    const lines = [
+      `Picked, NOT sent yet: one ${what}${shows ? `. It shows: ${shows}` : ""}${top >= 0 ? `. Boldest: ${LEVEL_WORDS[top]}` : ""}${set?.label ? `. One set: "${set.label}"` : ""}${closest ? `. Note: ${closest}` : ""}.`,
+      suggested.length ? `Fanvue's own suggested price: ${pack ? `$${sum} for the photos together (${suggested.map((n) => `$${n}`).join(", ")})` : `$${suggested[0]}`}. A reference from the platform, not a ceiling.` : "",
+      history.offers?.length ? `His answers to your prices (newest first): ${priceAnswers(history.offers, this.now())}.` : "He has had no paid offer from you yet.",
+      history.lastBought ? `He paid $${history.lastBought.usd}${history.lastBought.count > 1 ? ` for ${history.lastBought.count} photos` : ""} last.` : "",
+      `Now price exactly this ${pack ? "pack" : "photo"} (rule 62): the most you judge he will pay, with no ceiling. Quick unlocks with no word about money mean clearly higher than his last price (half again, double or more, never a dollar or two); bolder content, a closer match to what he asked for, more heat and signs of money push it higher still; only a fresh price objection, a budget hint or locked offers bring it down. Then call ${pack ? "send_ppv_pack with the same count" : "send_photo kind paid"} and the same nude and wants, your caption and price_usd: that sends exactly this one.`,
+    ];
+    return lines.filter(Boolean).join("\n");
+  }
+
+  /** Owner, 29 Nov 2026 ("make sure we sell at the highest price we can"): the same price or less after a quick, silent purchase is refused once. */
+  #cheapHold(history, priceUsd) {
+    const last = history.offers?.[0];
+    if (this.cheapNudged || !last?.boughtAt) return null;
+    const took = last.boughtAt - last.at;
+    if (took > 10 * 60_000 || this.now() - last.boughtAt > 3 * 3600_000 || priceUsd > last.usd) return null;
+    this.cheapNudged = true;
+    const span = took < 90_000 ? `${Math.max(1, Math.round(took / 1000))} seconds` : `${Math.round(took / 60_000)} minutes`;
+    return `Not sent: he bought your last offer at $${last.usd} ${span} after you sent it, with no word about money, and $${priceUsd} is no more than that. That price was too low for him: choose a clearly higher one for this (rule 62) and call it again. Only if he has just objected to a price or hinted at his budget, call it again with this price and it goes out.`;
   }
 
   /**

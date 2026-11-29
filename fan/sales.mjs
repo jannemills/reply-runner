@@ -151,7 +151,7 @@ export function poolFrom(media, skip) {
       const level = photoLevel(m);
       const tagged = [...(m.tags?.tags ?? []), ...(m.tags?.nsfwCategory ?? [])].some((t) => t.toLowerCase() === "nudes");
       // The description decides when there is one; the tag list only for a photo that has none.
-      return { uuid: m.uuid, createdAt: Date.parse(m.createdAt ?? "") || 0, nude: level == null ? tagged : level >= 2, level, shows: photoShows(m), text: describe(m) };
+      return { uuid: m.uuid, createdAt: Date.parse(m.createdAt ?? "") || 0, nude: level == null ? tagged : level >= 2, level, shows: photoShows(m), text: describe(m), suggestedUsd: m.recommendedPrice > 0 ? Math.round(m.recommendedPrice / 100) : null };
     });
 }
 
@@ -356,6 +356,12 @@ export function salesHistory(messages, fanUuid, now, rules) {
 }
 
 const JOINED = /^AUTOMATED_(NEW_(FOLLOWER|SUBSCRIBER|FREE_TRIAL)|RE_?SUBSCRIBED)/;
+
+/** A pool photo by its id, from any list of the pool. */
+export function poolItem(pool, uuid) {
+  for (const list of [pool?.ppv, pool?.free, pool?.preview, pool?.vipExtra]) for (const p of list ?? []) if (p.uuid === uuid) return p;
+  return null;
+}
 
 /** How he answered her newest prices, newest first: what he paid and how fast, and what stayed locked. */
 export function priceAnswers(offers = [], now) {
