@@ -49,6 +49,14 @@ export function createApi(token, base = process.env.FAN_API_URL || "https://api.
     throw new FanError(0, `${path.split("?")[0]} too long to read in full`);
   }
 
+  // 1 Dec 2026: with 70+ vault folders a job read the same ones several times over and Fanvue answered 429, so replies were
+  // lost. One read per job; a failed read is not kept.
+  const vaultReads = new Map();
+  const once = (key, read) => {
+    if (!vaultReads.has(key)) vaultReads.set(key, read().catch((err) => (vaultReads.delete(key), Promise.reject(err))));
+    return vaultReads.get(key);
+  };
+
   const fansBy = async (query, maxPages) => new Set((await pages(`/chats?${query}`, maxPages)).map((chat) => chat.user.uuid));
 
   return {
@@ -221,8 +229,8 @@ export function createApi(token, base = process.env.FAN_API_URL || "https://api.
     async getFanInsights(fanUuid) {
       return (await call(`/insights/fans/${fanUuid}`)).json();
     },
-    listFolders: () => pages("/vault/folders", 4),
-    listFolderMedia: (folder) => pages(`/vault/folders/${encodeURIComponent(folder)}/media`, 6),
+    listFolders: () => once("folders", () => pages("/vault/folders", 4)),
+    listFolderMedia: (folder) => once(`media:${folder}`, () => pages(`/vault/folders/${encodeURIComponent(folder)}/media`, 6)),
     /** Media in every post, scheduled and unpublished ones included. */
     async listPostedMedia() {
       const posts = await pages("/posts?includeUnpublished=true", 20);
