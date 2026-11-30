@@ -59,7 +59,7 @@ export const TOOLS = [
     description: "Send nothing, stop the bot for this chat and leave it unread so a person replies. Only for the hand_over cases in your rules.",
     inputSchema: {
       type: "object",
-      properties: { reason: { type: "string", enum: ["complaint", "payment", "business", "other"] } },
+      properties: { reason: { type: "string", enum: ["complaint", "payment", "business", "safety", "other"] } },
       required: ["reason"],
       additionalProperties: false,
     },
@@ -446,6 +446,11 @@ export class JobTools {
         return this.#exclusive("You already replied.", () => this.#sendReply(String(args.text ?? "")), () => this.replied);
       case "hand_over": {
         const reason = String(args.reason ?? "");
+        // Review, 30 Nov 2026: a lonely $0 fan wrote "Beboooo🥺" and the model handed him over as "other"; he waited unanswered.
+        // Owner, 9 Nov 2026: hand over only for a refund or chargeback, business, a legal or threatening matter, or harm to self or others.
+        if (reason === "other") {
+          return ok("Not handed over: \"other\" is not a hand-over case. A sad, lonely, loving or attached message is yours: answer him yourself now with send_reply, warmly and in a few words. Only if he says outright he intends to end his life or hurt himself or someone else, call hand_over again with reason safety.");
+        }
         if (this.vip) {
           // Owner, 12 Nov 2026: a VIP is never stopped. The owner gets the alert, the bot keeps answering him.
           this.alerts.push({ kind: "needs_person", reason });
