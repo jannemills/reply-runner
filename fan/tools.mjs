@@ -114,7 +114,7 @@ export const TOOLS = [
         scene: {
           type: "string",
           description:
-            "The scene of the set, as read_fan_profile lists it (e.g. home, taxi, bathrobe, chair, bathroom). Use it when he asked for a current photo, to stay consistent with what you told him (said you are home: a home set), or to pick a set. Leave out to get the next unused set (the same scene as his last set when one is left).",
+            "The scene of the set, as read_fan_profile lists it (e.g. home, taxi, bathrobe, pancakes, coffee, workout, beach, pizza, getting ready). Use it when he asked for a current photo, to stay consistent with what you told him (said you are home: a home set), or to pick a set. Leave out to get the next unused set (the same scene as his last set when one is left).",
         },
         count: { type: "integer", minimum: 1, maximum: 2, description: "How many photos to send: 1 (default, almost always) or 2 when he clearly asks for more. The rest of the set stays for his next free photo." },
       },
@@ -224,9 +224,30 @@ export const MOMENT_FOLDERS = ["in the moment", "in the moment 1", "in the momen
  * matched by "in the moment" + optional number + optional "(scene)". Returns [{ name, index, scene, createdAt }].
  * Falls back to the fixed names when the folder list cannot be read.
  */
+// Owner, 30 Nov 2026: "free NN_room_day/night_activity" folders (e.g. "free 11_kujna_den_palacinki") are free scene sets too:
+// one moment each, sent when the chat is about that moment (a buyer asked to see her pancakes and was told "they are gone").
+const SCENE_PLACES = { kujna: "kitchen", kuhinja: "kitchen", kupatilo: "bathroom", dnevna: "living room", balkon: "balcony", trpezarija: "dining room", spalna: "bedroom", spavaca: "bedroom", teretana: "gym", plaza: "beach", taxi: "taxi", auto: "car" };
+const SCENE_TIMES = { den: "day", dan: "day", nok: "night", noc: "night" };
+const SCENE_ACTIVITIES = { kafe: "coffee", kafa: "coffee", nega: "skincare", film: "movie", rastenija: "plants", caj: "tea", pojadok: "breakfast", dorucak: "breakfast", priprema: "getting ready", palacinki: "pancakes", palacinke: "pancakes", alista: "in bed", muzika: "music", kosa: "hair", sok: "juice", testenini: "pasta", lak: "nail polish", pica: "pizza", dnevnik: "journal", parfem: "perfume", trening: "workout", odmor: "relaxing", selfie: "selfie" };
+export function sceneFolder(name) {
+  const m = /^free\s*(\d+)[_ ]+([a-z]+)_([a-z]+)_([a-z_ ]+)$/i.exec(String(name ?? "").trim());
+  if (!m) return null;
+  const [, num, place, time, act] = m;
+  const word = act.trim().toLowerCase();
+  const activity = SCENE_ACTIVITIES[word] ?? word.replace(/_/g, " ");
+  const where = SCENE_PLACES[place.toLowerCase()] ?? place.toLowerCase();
+  const when = SCENE_TIMES[time.toLowerCase()] ?? time.toLowerCase();
+  return { index: Number(num), scene: activity, place: where, time: when, label: `${activity} (${where}, ${when})` };
+}
+
 export function momentFolders(folders) {
   const found = [];
   for (const f of folders ?? []) {
+    const sf = sceneFolder(f.name);
+    if (sf) {
+      found.push({ name: f.name, index: sf.index, scene: sf.scene, place: sf.place, time: sf.time, label: sf.label, createdAt: Date.parse(f.createdAt ?? "") || 0 });
+      continue;
+    }
     // Owner, 13 Nov 2026: every vault folder whose name starts with "in the moment" is a free set, whatever follows.
     const m = /^in the moment\b\s*(\d+)?\s*(?:\(([^)]*)\))?/i.exec((f.name ?? "").trim());
     if (m)
@@ -479,7 +500,7 @@ export class JobTools {
           ? "Photos: the photo stock could not be read this time (a temporary error, NOT out of stock). Do not hint at a photo in this reply and do not write anything about stock in your notes; check read_fan_profile again next time."
           : `Unseen photos left for him: ${freeLeft} free, ${paidLeft} paid.` +
             (momentLeft?.length
-              ? ` Free "in the moment" sets with photos left for him: ${momentLeft.length} (${momentLeft.map((s) => `${s.scene ?? "set"}${s.started ? " (started)" : ""}`).join(", ")}; send_moment_photos sends ONE photo per send, free for everyone).`
+              ? ` Free "in the moment" sets with photos left for him: ${momentLeft.length} (${momentLeft.map((s) => `${s.label ?? s.scene ?? "set"}${s.started ? " (started)" : ""}`).join(", ")}; send_moment_photos sends ONE photo per send, free for everyone). When the chat is about one of these moments (what you are eating, drinking or doing, the gym, the beach, getting ready, a movie...) or he asks to see it, send a photo of THAT scene with its scene name; never say you have no photo of something listed here.`
               : momentLeft ? ' No free "in the moment" set left for him: every set was used for him already.' : "") +
             (paidLeft
               ? this.vip && !pool.ppv.some((p) => !history.seen.has(p.uuid))
@@ -1038,7 +1059,11 @@ export class JobTools {
     const wanted = String(args.scene ?? "").trim().toLowerCase();
     let set;
     if (wanted) {
-      set = unused.find((s) => s.scene === wanted) ?? unused.find((s) => s.name.toLowerCase().includes(wanted));
+      set =
+        unused.find((s) => s.scene === wanted) ??
+        unused.find((s) => s.name.toLowerCase().includes(wanted)) ??
+        unused.find((s) => (s.label ?? "").toLowerCase().includes(wanted)) ??
+        unused.find((s) => s.scene && wanted.includes(s.scene));
       if (!set) {
         const scenes = [...new Set(unused.map((s) => s.scene).filter(Boolean))];
         return refuse(`No unused ${wanted} set is left for him. Unused scenes: ${scenes.join(", ") || "none named"}. Pick one that fits what you told him, or answer in words.`);
@@ -1065,7 +1090,7 @@ export class JobTools {
     this.replied = true;
     this.momentSent = true;
     this.momentSets++;
-    return ok(`Sent ${uuids.length} ${uuids.length === 1 ? "photo" : "photos"} from the ${set.scene ?? "photo"} set. ${left ? `${left} more of that set ${left === 1 ? "is" : "are"} left for his next free photo.` : "That set is finished for him now."}`);
+    return ok(`Sent ${uuids.length} ${uuids.length === 1 ? "photo" : "photos"} from the ${set.label ?? set.scene ?? "photo"} set. ${left ? `${left} more of that set ${left === 1 ? "is" : "are"} left for his next free photo.` : "That set is finished for him now."}`);
   }
 
   /**
