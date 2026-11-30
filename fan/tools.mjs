@@ -228,7 +228,7 @@ export const MOMENT_FOLDERS = ["in the moment", "in the moment 1", "in the momen
 // one moment each, sent when the chat is about that moment (a buyer asked to see her pancakes and was told "they are gone").
 const SCENE_PLACES = { kujna: "kitchen", kuhinja: "kitchen", kupatilo: "bathroom", dnevna: "living room", balkon: "balcony", trpezarija: "dining room", spalna: "bedroom", spavaca: "bedroom", teretana: "gym", plaza: "beach", taxi: "taxi", auto: "car" };
 const SCENE_TIMES = { den: "day", dan: "day", nok: "night", noc: "night" };
-const SCENE_ACTIVITIES = { kafe: "coffee", kafa: "coffee", nega: "skincare", film: "movie", rastenija: "plants", caj: "tea", pojadok: "breakfast", dorucak: "breakfast", priprema: "getting ready", palacinki: "pancakes", palacinke: "pancakes", alista: "in bed", muzika: "music", kosa: "hair", sok: "juice", testenini: "pasta", lak: "nail polish", pica: "pizza", dnevnik: "journal", parfem: "perfume", trening: "workout", odmor: "relaxing", selfie: "selfie" };
+const SCENE_ACTIVITIES = { kafe: "coffee", kafa: "coffee", nega: "skincare", film: "movie", rastenija: "plants", caj: "tea", pojadok: "breakfast", dorucak: "breakfast", priprema: "getting ready", palacinki: "pancakes", palacinke: "pancakes", alista: "folding clothes in bed", muzika: "music", kosa: "hair", sok: "juice", testenini: "pasta", lak: "nail polish", pica: "pizza", dnevnik: "journal", parfem: "perfume", trening: "workout", odmor: "relaxing", selfie: "selfie" };
 export function sceneFolder(name) {
   const m = /^free\s*(\d+)[_ ]+([a-z]+)_([a-z]+)_([a-z_ ]+)$/i.exec(String(name ?? "").trim());
   if (!m) return null;
