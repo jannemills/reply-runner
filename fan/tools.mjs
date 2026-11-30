@@ -229,6 +229,12 @@ export const MOMENT_FOLDERS = ["in the moment", "in the moment 1", "in the momen
 const SCENE_PLACES = { kujna: "kitchen", kuhinja: "kitchen", kupatilo: "bathroom", dnevna: "living room", balkon: "balcony", trpezarija: "dining room", spalna: "bedroom", spavaca: "bedroom", teretana: "gym", plaza: "beach", taxi: "taxi", auto: "car" };
 const SCENE_TIMES = { den: "day", dan: "day", nok: "night", noc: "night" };
 const SCENE_ACTIVITIES = { kafe: "coffee", kafa: "coffee", nega: "skincare", film: "movie", rastenija: "plants", caj: "tea", pojadok: "breakfast", dorucak: "breakfast", priprema: "getting ready", palacinki: "pancakes", palacinke: "pancakes", alista: "folding clothes in bed", muzika: "music", kosa: "hair", sok: "juice", testenini: "pasta", lak: "nail polish", pica: "pizza", dnevnik: "journal", parfem: "perfume", trening: "workout", odmor: "relaxing", selfie: "selfie" };
+/** True when `words` stands in `text` as whole words ("_" and brackets separate words), so "hair" does not match "chair". */
+export function hasWords(text, words) {
+  const norm = (v) => ` ${String(v ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+  return norm(words).trim() !== "" && norm(text).includes(norm(words));
+}
+
 export function sceneFolder(name) {
   const m = /^free\s*(\d+)[_ ]+([a-z]+)_([a-z]+)_([a-z_ ]+)$/i.exec(String(name ?? "").trim());
   if (!m) return null;
@@ -1061,9 +1067,9 @@ export class JobTools {
     if (wanted) {
       set =
         unused.find((s) => s.scene === wanted) ??
-        unused.find((s) => s.name.toLowerCase().includes(wanted)) ??
-        unused.find((s) => (s.label ?? "").toLowerCase().includes(wanted)) ??
-        unused.find((s) => s.scene && wanted.includes(s.scene));
+        unused.find((s) => hasWords(s.name, wanted)) ??
+        unused.find((s) => hasWords(s.label, wanted)) ??
+        unused.find((s) => s.scene && hasWords(wanted, s.scene));
       if (!set) {
         const scenes = [...new Set(unused.map((s) => s.scene).filter(Boolean))];
         return refuse(`No unused ${wanted} set is left for him. Unused scenes: ${scenes.join(", ") || "none named"}. Pick one that fits what you told him, or answer in words.`);
