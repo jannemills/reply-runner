@@ -16,7 +16,11 @@ export function runClaude({ prompt, model, system, schema, effort = "low", workD
   }
   if (mode !== "subscription") throw new Error("claude failed: invalid Fanvue processing mode");
 
-  const args = ["--model", model, "--tools", tools.join(","), "--system-prompt", system];
+  // 1 Dec 2026: the instructions outgrew Linux's 128 KB limit for one command-line argument (spawn E2BIG, every reply failed),
+  // so they go to Claude in a file.
+  const systemFile = join(cwd, "system.txt");
+  writeFileSync(systemFile, system, { mode: 0o600 });
+  const args = ["--model", model, "--tools", tools.join(","), "--system-prompt-file", systemFile];
   if (schema) args.push("--json-schema", JSON.stringify(schema));
   if (maxTurns) args.push("--max-turns", String(maxTurns));
   if (mcpServers) {
