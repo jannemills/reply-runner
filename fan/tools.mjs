@@ -1037,6 +1037,9 @@ export class JobTools {
   async #sendMomentPhotos(args) {
     const { api, fanUuid } = this;
     if (this.followUp) return refuse("No photos in a follow-up. Stop here.");
+    // Owner, 3 Dec 2026: after a purchase only ONE free bonus photo (send_photo kind free), never a free set on top.
+    if (this.thanks && !this.tipGift)
+      return refuse(this.photoSent ? "He already got his bonus photo for this purchase. No set: stop here." : "The purchase bonus is one single free photo (send_photo kind free), never a set.");
     if (isHandedOver(await api.getNotes(fanUuid), this.now())) return refuse("This chat is with a person. Stop here.");
     const gate = await this.gate();
     if (!gate.ok) return refuse(gate.reason ?? "Not allowed now. Stop here.");

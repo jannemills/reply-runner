@@ -35,6 +35,11 @@ export const FREE_AFTER_UNBOUGHT_MINUTES = 60;
 // - one fan got 38 free photos in four days and bought twice, a free one after almost every price objection. At most this many free
 //   photo messages in 24 hours (a thank-you after a purchase or tip does not count).
 export const FREE_PER_DAY = 4;
+// Owner, 3 Dec 2026 ("we shouldn't send that much free photos after bought ppv"; 29 Nov a VIP bought one single and got 11 free photos
+// in 14 minutes, then left the next offer locked): after a purchase he gets ONE free bonus message, then no free photo until the next
+// paid offer has gone out, for POST_BUY_FREE_HOURS after the buy. A tip thank-you is not affected.
+export const POST_BUY_FREE_MESSAGES = 1;
+export const POST_BUY_FREE_HOURS = 24;
 export const VIP_FREE_PER_DAY = 8;
 // - the pause after two unbought offers was skipped for anyone who wrote in the last 15 minutes, so chatting fans got 6 and 8 unopened
 //   locks in a row. A fan who is writing gets one more (a third); after that the pause holds for him too unless he asks to see
@@ -288,6 +293,7 @@ export function salesHistory(messages, fanUuid, now, rules) {
     // joinedAt = when he last subscribed, followed or subscribed again.
     lastBought: null, freeLastDay: 0, paidDays: 0, open: [], lastOfferUsd: null, joinedAt: null };
   const paidDaySet = new Set();
+  const freeTimes = []; // one-to-one free photo messages, for the post-buy count below
   let streakOpen = true;
   let unboughtOpen = true; // counting his newest paid offers until the first one he bought
   for (const m of messages) {
@@ -344,6 +350,7 @@ export function salesHistory(messages, fanUuid, now, rules) {
     } else {
       if (oneToOne) {
         h.freePhotos++;
+        freeTimes.push(at);
         h.lastFreeAt = Math.max(h.lastFreeAt ?? 0, at);
         if (now - at < DAY_MS) h.freeLastDay++;
       }
@@ -352,6 +359,8 @@ export function salesHistory(messages, fanUuid, now, rules) {
   }
   for (const u of h.seen) h.offeredBefore.delete(u);
   h.paidDays = paidDaySet.size;
+  // Free photo messages since his newest purchase, while no new paid offer has gone out after it (owner, 3 Dec 2026).
+  h.freeSinceBuy = h.lastBoughtAt && !(h.lastPaidAt > h.lastBoughtAt) ? freeTimes.filter((at) => at >= h.lastBoughtAt).length : 0;
   return h;
 }
 
@@ -406,6 +415,8 @@ export function photoRefusal(kind, h, now, priceUsd, rules, firstBuyer = false) 
     return `Your paid offer from ${Math.max(1, Math.round((now - h.lastPaidAt) / 60_000))} min ago is still locked. No free photo now: a free one next to it teaches him to wait. Answer what he said in words; mention the locked one at most once, and never again after you already pointed him to it.`;
   if (kind === "free" && !h.thanks && (h.freeLastDay ?? 0) >= (h.freeDayLimit ?? FREE_PER_DAY))
     return `He has had ${h.freeLastDay} free photos in the last 24 hours. No more free ones today: free photos after every ask teach him to wait instead of unlocking. If he is warm, the next photo is a priced one that answers what he asked for; otherwise answer in words.`;
+  if (kind === "free" && !h.thanks && h.lastBoughtAt && now - h.lastBoughtAt < POST_BUY_FREE_HOURS * 3600_000 && (h.freeSinceBuy ?? 0) >= POST_BUY_FREE_MESSAGES)
+    return "He bought from you and already got his free bonus after it. No more free photos until your next paid offer: when he is warm or asks for more, the next photo is a priced step that answers him (his own words as the caption); otherwise answer in words.";
   if (kind === "free") {
     if (h.lastFreeAt && now - h.lastFreeAt < rules.freePhotoDays * DAY_MS)
       return `He got a free photo in the last ${rules.freePhotoDays} days. No new one yet.`;
