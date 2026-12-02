@@ -1106,6 +1106,7 @@ export class JobTools {
    */
   /** Why a free photo (set or selfie) may not go out now, or null. The same caps as send_photo kind free; a thank-you always goes. */
   async #freeRefusal(messages) {
+    if (this.thanks && !this.tipGift) return "No free photo after a purchase (owner, 3 Dec 2026). Stop here.";
     if (this.thanks) return null;
     const history = await this.#history(messages);
     history.paymentHold = paymentHold(await this.api.getNotes(this.fanUuid).catch(() => null), this.now());
@@ -1376,7 +1377,8 @@ export class JobTools {
       }
     }
     const history = await this.#history(messages);
-    if (this.thanks) history.freeStreak = history.freeLastHour = 0; // the thank-you photo for a tip or purchase always goes
+    if (this.thanks) history.freeStreak = history.freeLastHour = 0; // the thank-you photo for a tip always goes
+    history.tipThanks = this.thanks && this.tipGift; // owner, 3 Dec 2026: no free photo after a purchase, only after a tip
     history.paymentHold = this.thanks ? null : paymentHold(await api.getNotes(fanUuid), this.now()); // a tip or purchase means he can pay
     history.freeStreakLimit = this.vip ? VIP_MAX_FREE_STREAK : MAX_FREE_STREAK;
     const insights = await api.getFanInsights(fanUuid).catch(() => null);
