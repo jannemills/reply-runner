@@ -138,7 +138,7 @@ export const TOOLS = [
   {
     name: "send_tip_photos",
     description:
-      "Only in the reply to a tip (not a purchase): thank him with ONE photo from the paid \"ppv\" stock that he does not have, sent to him unlocked (owner, 3 Dec 2026). A caption of a few words, no price, never says it is for the tip. Refused outside a tip thank-you and when no ppv photo is left for him.",
+      "Only in the reply to a tip (not a purchase): thank him with ONE photo he does not have, sent to him unlocked: from the paid \"ppv\" stock, or a free photo when no ppv photo is left for him (owner, 3 Dec 2026: a tip always gets a photo). A caption of a few words, no price, never says it is for the tip. Refused outside a tip thank-you.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1192,11 +1192,12 @@ export class JobTools {
       return refuse("The chat changed. Send nothing more. Stop here.");
     }
     const history = await this.#history(messages);
-    // Owner, 3 Dec 2026: the thank-you for a tip is ONE photo from "ppv", unlocked, instead of free-stock photos.
+    // Owner, 3 Dec 2026: a tip always gets ONE photo, unlocked: from "ppv" first, and from the free photos when no ppv photo is left for him.
     const pool = await this.#getPool();
-    const pick = pool ? pickPhoto(pool, "paid", history, false, this.random) : null;
+    const ppvPick = pool ? pickPhoto(pool, "paid", history, false, this.random) : null;
+    const pick = ppvPick ?? (pool ? pickPhoto(pool, "free", history, false, this.random) : null);
     const uuids = pick ? [pick] : [];
-    if (!uuids.length) return refuse(pool ? "No ppv photo is left for him. Thank him in words only." : "The photo stock could not be read this time. Thank him in words only.");
+    if (!uuids.length) return refuse(pool ? "No unseen photo is left for him at all. Thank him in words only." : "The photo stock could not be read this time. Thank him in words only.");
     if (this.replied) await this.#wait(typingDelayMs(text));
     await api.sendPhotos(fanUuid, text, uuids);
     await this.#noteSent(uuids);
@@ -1205,7 +1206,7 @@ export class JobTools {
     this.replied = true;
     this.photoSent = true;
     const shows = poolShows(pool).get(pick);
-    return ok(`Sent one ppv photo, unlocked, as the answer to his tip.${shows ? ` It shows: ${shows}.` : ""}`);
+    return ok(`Sent one ${ppvPick ? "ppv" : "free"} photo, unlocked, as the answer to his tip.${shows ? ` It shows: ${shows}.` : ""}`);
   }
 
   /**
