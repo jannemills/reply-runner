@@ -158,11 +158,14 @@ if (jobRes.status === 404) {
       quietNeededHours > 0 && quietMs >= quietNeededHours * 3600_000;
     const followUp = !thanks && !reaction && !engaged && !reengage && !!job.followUpAfter && stillNewest(messages, job.followUpAfter);
     const quietFollowUp = followUp && !job.noSale && quietStarter(messages, fanUuid);
-    if (!wrote && !followUp && !thanks && !reaction && !engaged && !reengage) return void (await post("", { done: true, skipped: "answered" })); // someone answered him by hand
+    if (!wrote && !followUp && !thanks && !reaction && !engaged && !reengage) {
+      console.log(job.reengage ? "nothing sent: quiet time not reached or his message is newest" : "nothing sent: already answered");
+      return void (await post("", { done: true, skipped: "answered" }));
+    } // someone answered him by hand
     // Chat review, 14 Nov 2026: at most two unanswered messages in a row from her before he writes again (a check-in the owner asked for still goes).
     const ownerAsked = !!job.reengage && job.reengage.quietHours < 0.1;
     if ((followUp || reengage) && !ownerAsked && !(reengage && backAt) && unansweredRuns(messages, fanUuid) >= (reengage && quietMs >= 2 * 86_400_000 ? MAX_UNANSWERED_WINBACK : MAX_UNANSWERED_RUNS))
-      return void (await post("", { done: true, skipped: "answered" }));
+      return void (console.log("nothing sent: she already has unanswered messages in a row"), await post("", { done: true, skipped: "answered" }));
 
     if (reengage || (!!engaged && !hasWritten)) {
       const recentAutomation = (list) =>
@@ -171,7 +174,7 @@ if (jobRes.status === 404) {
         await new Promise((r) => setTimeout(r, OPENER_SETTLE_MS));
         messages = await api.fetchMessages(fanUuid);
       }
-      if (recentAutomation(messages) || messages[0]?.uuid !== newest?.uuid) return void (await post("", { done: true, skipped: "answered" }));
+      if (recentAutomation(messages) || messages[0]?.uuid !== newest?.uuid) return void (console.log("nothing sent: fresh automation or the chat moved"), await post("", { done: true, skipped: "answered" }));
     }
 
     const verdictP = runFilter({
