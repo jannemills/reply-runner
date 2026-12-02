@@ -155,7 +155,7 @@ export function poolFrom(media, skip) {
       const level = photoLevel(m);
       const tagged = [...(m.tags?.tags ?? []), ...(m.tags?.nsfwCategory ?? [])].some((t) => t.toLowerCase() === "nudes");
       // The description decides when there is one; the tag list only for a photo that has none.
-      return { uuid: m.uuid, createdAt: Date.parse(m.createdAt ?? "") || 0, nude: level == null ? tagged : level >= 2, level, shows: photoShows(m), text: describe(m), suggestedUsd: m.recommendedPrice > 0 ? Math.round(m.recommendedPrice / 100) : null };
+      return { uuid: m.uuid, name: String(m.name ?? "").trim(), createdAt: Date.parse(m.createdAt ?? "") || 0, nude: level == null ? tagged : level >= 2, level, shows: photoShows(m), text: describe(m), suggestedUsd: m.recommendedPrice > 0 ? Math.round(m.recommendedPrice / 100) : null };
     });
 }
 
@@ -174,7 +174,7 @@ export function poolForFan(pool, fanUuid) {
   const from = PHOTO_FROM_BY_FAN[fanUuid];
   if (!pool || !from) return pool;
   const keep = (list) => (list ?? []).filter((p) => p.createdAt >= from);
-  return { ...pool, free: keep(pool.free), ppv: keep(pool.ppv), preview: keep(pool.preview), vipExtra: keep(pool.vipExtra) };
+  return { ...pool, free: keep(pool.free), ppv: keep(pool.ppv), preview: keep(pool.preview), vipExtra: [], sets: (pool.sets ?? []).map((s) => ({ ...s, photos: keep(s.photos) })) };
 }
 
 /** Media of every vault folder named "free <something>" (owner, 24 Nov 2026), newest folder first. Never throws. */
@@ -186,7 +186,7 @@ export async function freshFolderMedia(api) {
 
 /** The photos the sell phase may use: ready images in the vault folders "free" and "ppv", minus the "AI Images" folder. */
 export async function buildPool(api) {
-  const [free, ppv, preview, ai, posted, scheduled, ...warmUp] = await Promise.all([
+  const [free, ppv, preview, ai, posted, scheduled] = await Promise.all([
     api.listFolderMedia("free"),
     api.listFolderMedia("ppv"),
     // Owner may delete or rename optional folders (6 Nov 2026: "AI Images" and "preview" were gone and a 404 there
@@ -195,16 +195,17 @@ export async function buildPool(api) {
     api.listFolderMedia("AI Images").catch(() => []),
     api.listPostedMedia(),
     api.listScheduledMassMedia(),
-    ...VIP_EXTRA_FOLDERS.map((f) => api.listFolderMedia(f).catch(() => [])),
   ]);
   const skip = new Set([...ai.map((m) => m.uuid), ...posted, ...scheduled]);
   // Owner, 24 Nov 2026: a vault folder named "free <date>" (e.g. "free 23.11") holds new, fresh photos for free sends; they go out
   // before the older "free" folder (pickPhoto prefers `fresh`). Optional: a missing or unreadable folder changes nothing.
-  const [freshMedia, selfies] = await Promise.all([freshFolderMedia(api), selfieFolderMedia(api)]);
+  const [freshMedia, selfies, setFolders] = await Promise.all([freshFolderMedia(api), selfieFolderMedia(api), ppvSetFolderMedia(api)]);
+  // Owner, 3 Dec 2026: the "ppv N (...)" folders are paid sets, sent whole; their photos (and the folder's "preview" file) never go out free.
+  const setIds = new Set(setFolders.flatMap((f) => f.media.map((m) => m.uuid)));
   // Owner, 28 Nov 2026 ("we should only send the ppv as ppv - never free"): a photo that sits in "ppv" never goes out free: not as a
   // free photo, gift, selfie, set or pack preview.
   const ppvIds = new Set(ppv.map((m) => m.uuid));
-  const freeFrom = (media) => poolFrom(media, skip).filter((p) => !ppvIds.has(p.uuid));
+  const freeFrom = (media) => poolFrom(media, skip).filter((p) => !ppvIds.has(p.uuid) && !setIds.has(p.uuid));
   const fresh = freeFrom(freshMedia.flat()).map((p) => ({ ...p, fresh: true }));
   const freshIds = new Set(fresh.map((p) => p.uuid));
   // Owner, 28 Nov 2026 ("we shouldn't send free photos as ppv"): a photo that sits in a free folder ("free", "free <date>", selfie) is
@@ -213,13 +214,30 @@ export async function buildPool(api) {
   const givenFree = new Set([...free, ...freshMedia.flat(), ...selfies.flat()].map((m) => m.uuid));
   const paidOnly = (list) => poolFrom(list, skip).filter((p) => !givenFree.has(p.uuid));
   const ppvPool = paidOnly(ppv);
-  const inPpv = new Set(ppvPool.map((p) => p.uuid));
-  const vipExtra = [...new Map(paidOnly(warmUp.flat()).filter((p) => !inPpv.has(p.uuid)).map((p) => [p.uuid, p])).values()];
-  return { free: [...fresh, ...freeFrom(free).filter((p) => !freshIds.has(p.uuid))], ppv: ppvPool, preview: freeFrom(preview), vipExtra, ppvIds };
+  const sets = setFolders
+    .map(({ label, folder, media }) => {
+      const items = poolFrom(media, skip);
+      const preview = items.find((p) => isSetPreview(p.name)) ?? null;
+      return { label, folder, preview, photos: items.filter((p) => p !== preview) };
+    })
+    .filter((s) => s.photos.length);
+  // Owner, 3 Dec 2026: no top-up from the warm-up folders any more (VIP_EXTRA_FOLDERS); "ppv" singles and the sets are all that is sold.
+  return { free: [...fresh, ...freeFrom(free).filter((p) => !freshIds.has(p.uuid))], ppv: ppvPool, preview: freeFrom(preview), vipExtra: [], ppvIds, sets, setIds };
 }
 
 /** The plain selfie folder(s), spelling of the owner's folder included. */
 export const isSelfieFolder = (name) => /^(selfies?|selife)$/i.test(String(name ?? "").trim());
+
+/** Owner, 3 Dec 2026: the file named exactly "preview" in a set folder is that set's free preview. */
+export const isSetPreview = (name) => /^preview$/i.test(String(name ?? "").trim());
+
+/** Every "ppv N (...)" set folder with its media. Never throws; an unreadable folder is left out. */
+async function ppvSetFolderMedia(api) {
+  const folders = await Promise.resolve().then(() => api.listFolders()).catch(() => []);
+  const named = (folders ?? []).filter((f) => ppvSetLabel(f.name) !== null);
+  const read = await Promise.all(named.map((f) => Promise.resolve().then(() => api.listFolderMedia(f.name)).then((media) => ({ label: ppvSetLabel(f.name), folder: f.name, media })).catch(() => null)));
+  return read.filter(Boolean);
+}
 
 async function selfieFolderMedia(api) {
   const folders = await Promise.resolve().then(() => api.listFolders()).catch(() => []);
@@ -227,53 +245,41 @@ async function selfieFolderMedia(api) {
   return Promise.all(named.map((f) => Promise.resolve().then(() => api.listFolderMedia(f.name)).catch(() => [])));
 }
 
-/**
- * Owner, 6 Nov 2026: "we should sell to VIP a lot". When a VIP has had every paid photo, paid offers to him may use photos he
- * has never seen from the warm-up folders, only after "ppv" is used up for him. Photos that are also in a free folder are left
- * out (owner, 28 Nov 2026: free photos are never sold).
- * Owner, 26 Nov 2026 ("we should always sell"; a buyer had every "ppv" photo and could be sold nothing): the same for every fan who
- * has bought in this chat (the callers pass vip || bought).
- */
-export const VIP_EXTRA_FOLDERS = ["thong", "zapoznavanje 1", "zagrevanje 1", "miksanje 1"];
 
-/** The paid photos he can still be sold: "ppv", and for a buyer or VIP whose "ppv" is used up, the unseen non-free warm-up photos. */
+/** The single paid photos he can still be sold, all from "ppv": never offered first, then ones he was offered and never bought. */
 export function paidCandidates(pool, h, vip) {
-  // Never offered first; then (VIPs and buyers) unseen extra photos; then paid photos he was offered before and never bought (owner, 26 Nov 2026).
+  // Never offered first; then paid photos he was offered before and never bought (owner, 26 Nov 2026).
   const ppv = pool.ppv.filter((p) => !h.seen.has(p.uuid));
   const neverOffered = ppv.filter((p) => !h.offeredBefore.has(p.uuid));
   if (neverOffered.length) return neverOffered;
-  const extra = vip ? (pool.vipExtra ?? []).filter((p) => !h.seen.has(p.uuid) && !h.offeredBefore.has(p.uuid)) : [];
-  return extra.length ? extra : ppv;
+  return ppv; // owner, 3 Dec 2026: no warm-up folder top-up any more
 }
 
-/** A pack for one paid message: one random unseen free preview from "preview" (or "free" when "preview" is empty) plus `count` random unseen photos from "ppv". Null when too few are left. */
-export function pickPack(pool, h, count, nude, random, vip = false, { wants = [], sets = [] } = {}) {
-  const unseen = (list) => list.filter((p) => !h.seen.has(p.uuid));
-  let rest = unseen(pool.ppv);
-  // Owner deleted the "preview" folder (6 Nov 2026) and every pack was refused for every fan: an unseen free photo is the preview then.
-  const inRest = new Set(rest.map((p) => p.uuid));
-  const previews = unseen(pool.preview ?? []).length ? unseen(pool.preview) : unseen(pool.free ?? []).filter((p) => !h.offeredBefore.has(p.uuid) && !inRest.has(p.uuid));
-  // A buyer or VIP with too few paid photos left gets the pack topped up from unseen warm-up photos that are in no free folder.
-  if (vip && rest.length < count) rest = [...rest, ...(pool.vipExtra ?? []).filter((p) => !h.seen.has(p.uuid) && !h.offeredBefore.has(p.uuid))];
-  if (!previews.length || rest.length < count) return null;
-  // Never offered first; photos offered before and never bought only to fill the pack (owner, 26 Nov 2026).
-  const neverOffered = rest.filter((p) => !h.offeredBefore.has(p.uuid));
-  if (neverOffered.length >= count) rest = neverOffered;
-  if (nude && rest.filter((p) => p.nude).length >= count) rest = rest.filter((p) => p.nude);
-  // What he asked to see first, when enough photos answer it (review, 28 Nov 2026: a buyer paid for a pack expecting one photo that was not in it).
-  const wanted = wants.length ? rest.filter((p) => wantScore(p, wants) > 0) : [];
-  if (wanted.length >= count) rest = wanted;
-  // Owner's vault folders "ppv 1", "ppv 2", ... (28 Nov 2026) are sets from one scene: a pack comes from one set when a set has enough left for him.
-  const whole = sets
-    .map((set) => ({ set, members: rest.filter((p) => set.has(p.uuid)) }))
-    .filter(({ members }) => members.length >= count);
-  const chosen = whole.length ? whole[Math.floor(random() * whole.length)] : null;
-  if (chosen) rest = chosen.members;
-  const preview = previews[Math.floor(random() * previews.length)].uuid;
-  const left = [...rest];
-  const photos = [];
-  while (photos.length < count) photos.push(left.splice(Math.floor(random() * left.length), 1)[0].uuid);
-  return chosen ? { preview, photos, set: chosen.set } : { preview, photos };
+/**
+ * Owner, 3 Dec 2026: a multi-photo paid message is always one whole "ppv N (...)" set: every photo of that folder he does not have,
+ * nothing from any other folder. The folder's file named "preview" goes in front, unlocked, when he has not seen it; no "preview"
+ * file means no preview. Sets with no photo ever offered to him first; then the best match for nude and what he asked. Null when no
+ * set has a photo left for him.
+ */
+export function pickSet(pool, h, nude, random, wants = []) {
+  let options = (pool.sets ?? [])
+    .map((set) => ({ set, photos: set.photos.filter((p) => !h.seen.has(p.uuid)) }))
+    .filter((o) => o.photos.length);
+  if (!options.length) return null;
+  const fresh = options.filter((o) => o.photos.every((p) => !h.offeredBefore.has(p.uuid)));
+  if (fresh.length) options = fresh;
+  if (nude) {
+    const nudeSets = options.filter((o) => o.photos.some((p) => p.nude));
+    if (nudeSets.length) options = nudeSets;
+  }
+  if (wants.length) {
+    const score = (o) => Math.max(0, ...o.photos.map((p) => wantScore(p, wants)));
+    const best = Math.max(0, ...options.map(score));
+    if (best > 0) options = options.filter((o) => score(o) === best);
+  }
+  const chosen = options[Math.floor(random() * options.length)];
+  const preview = chosen.set.preview && !h.seen.has(chosen.set.preview.uuid) ? chosen.set.preview.uuid : null;
+  return { preview, photos: chosen.photos.map((p) => p.uuid), set: { label: chosen.set.label, folder: chosen.set.folder } };
 }
 
 /** A set folder is "ppv 3" or "ppv 3 (what it shows)" (29 Nov 2026): the text in brackets, "" without one, null for any other folder. */
@@ -361,9 +367,12 @@ export function salesHistory(messages, fanUuid, now, rules) {
 
 const JOINED = /^AUTOMATED_(NEW_(FOLLOWER|SUBSCRIBER|FREE_TRIAL)|RE_?SUBSCRIBED)/;
 
+/** Every photo list of the pool, the set photos and set previews included. */
+export const poolLists = (pool) => [pool?.ppv ?? [], pool?.free ?? [], pool?.preview ?? [], pool?.vipExtra ?? [], ...(pool?.sets ?? []).flatMap((s) => [s.photos, s.preview ? [s.preview] : []])];
+
 /** A pool photo by its id, from any list of the pool. */
 export function poolItem(pool, uuid) {
-  for (const list of [pool?.ppv, pool?.free, pool?.preview, pool?.vipExtra]) for (const p of list ?? []) if (p.uuid === uuid) return p;
+  for (const list of poolLists(pool)) for (const p of list ?? []) if (p.uuid === uuid) return p;
   return null;
 }
 
@@ -448,7 +457,7 @@ export function photoRefusal(kind, h, now, priceUsd, rules, firstBuyer = false) 
   const fresh = h.lastPaidAt && now - h.lastPaidAt < FORMAT_SWITCH_HOURS * 3600_000;
   // A fan who may not get packs yet (packRefusal) is never told to send one; his next single may go at any price (owner, 29 Nov 2026: no price limit).
   if (fresh && !isPack && unboughtSingles >= MAX_UNBOUGHT_PAID_RUN && (h.unboughtPacks ?? 0) < MAX_UNBOUGHT_PAID_RUN && packsAllowed(h))
-    return `He has not bought your last ${unboughtSingles} paid singles. Not another single: change the format (send_ppv_pack with a free preview), or ask him what he wants to see and match it (nude: true if he wants more skin). Never more of the same.`;
+    return `He has not bought your last ${unboughtSingles} paid singles. Not another single: change the format (send_ppv_pack: one whole set), or ask him what he wants to see and match it (nude: true if he wants more skin). Never more of the same.`;
   if (fresh && isPack && (h.unboughtPacks ?? 0) >= MAX_UNBOUGHT_PAID_RUN && unboughtSingles < MAX_UNBOUGHT_PAID_RUN)
     return `He has not bought your last ${h.unboughtPacks} packs. Not another pack: try one small single of exactly what he asked for, at a lower price.`;
   // Owner, 19 Nov 2026 (superseded 24 Nov by the unbought run above): "we shouldn't have any open-offer limit ... if he doesn't open the previous we send new ones". No limit on unopened paid messages.
@@ -495,7 +504,7 @@ export const SAME_SCENE_MS = 3 * 60_000;
 
 /** The candidates not from the same upload batch as a photo he got in the last hours; all of them if none is left. */
 export function apartFromRecent(candidates, pool, h) {
-  const byId = new Map([...(pool.free ?? []), ...(pool.ppv ?? []), ...(pool.preview ?? []), ...(pool.vipExtra ?? [])].map((p) => [p.uuid, p.createdAt]));
+  const byId = new Map(poolLists(pool).flat().map((p) => [p.uuid, p.createdAt]));
   const times = [...(h.recentSeen ?? [])].map((u) => byId.get(u)).filter(Boolean);
   if (!times.length) return candidates;
   const apart = candidates.filter((p) => !p.createdAt || times.every((t) => Math.abs(t - p.createdAt) > SAME_SCENE_MS));
@@ -537,7 +546,7 @@ export function askCovered(pool, kind, h, vip, nude, wants = []) {
 /** uuid -> what the photo shows, over every list of the pool. */
 export function poolShows(pool) {
   const map = new Map();
-  for (const list of [pool?.free, pool?.ppv, pool?.preview, pool?.vipExtra]) for (const p of list ?? []) if (p.shows) map.set(p.uuid, p.shows);
+  for (const list of poolLists(pool)) for (const p of list ?? []) if (p.shows) map.set(p.uuid, p.shows);
   return map;
 }
 
