@@ -306,6 +306,9 @@ export function salesHistory(messages, fanUuid, now, rules) {
     if (m.sender.uuid === fanUuid || !m.mediaUuids?.length) continue;
     const at = Date.parse(m.sentAt) || 0;
     const recent = now - at < rules.openPpvDays * DAY_MS;
+    // Sales check, 4 Dec 2026 (liable-zebra-330, a top spender): he came back after unsubscribing and was reminded of two $3 locks from
+    // before he left instead of getting a fresh offer. Paid offers from before his newest join are history, not open locks.
+    const beforeJoin = Boolean(h.joinedAt) && at < h.joinedAt;
     const oneToOne = m.type === "SINGLE_RECIPIENT";
     if (now - at < FREE_STREAK_HOURS * 3600_000) m.mediaUuids.forEach((u) => h.recentSeen.add(u));
     if (oneToOne && streakOpen) {
@@ -319,7 +322,7 @@ export function salesHistory(messages, fanUuid, now, rules) {
       const cents = m.pricing?.USD?.price;
       if (oneToOne && m.purchasedAt && m.mediaUuids.length === 1 && h.lastBoughtSingleUsd == null && cents != null) h.lastBoughtSingleUsd = cents / 100;
       if (oneToOne && unboughtOpen) {
-        if (m.purchasedAt || !recent) unboughtOpen = false;
+        if (m.purchasedAt || !recent || beforeJoin) unboughtOpen = false;
         else {
           if (h.unboughtRun === 0 && m.mediaUuids.length === 1 && cents != null) h.lastUnboughtSingleUsd = cents / 100;
           if (h.unboughtRun === 0 && cents != null) h.lastUnboughtUsd = cents / 100;
@@ -344,8 +347,8 @@ export function salesHistory(messages, fanUuid, now, rules) {
         if (oneToOne && cents != null && (!h.lastBought || boughtAt > h.lastBought.at)) h.lastBought = { usd: cents / 100, count: photos, at: boughtAt };
         m.mediaUuids.forEach((u) => h.seen.add(u));
       } else {
-        if (oneToOne && recent) h.openPaid++;
-        if (oneToOne && recent && cents != null && h.open.length < 6) h.open.push({ usd: cents / 100, at, count: photos, uuids: m.mediaUuids.filter((u) => u !== m.mediaPreviewUuid) });
+        if (oneToOne && recent && !beforeJoin) h.openPaid++;
+        if (oneToOne && recent && !beforeJoin && cents != null && h.open.length < 6) h.open.push({ usd: cents / 100, at, count: photos, uuids: m.mediaUuids.filter((u) => u !== m.mediaPreviewUuid) });
         // Owner, 26 Nov 2026: a paid photo he never bought was never unlocked, so he has not seen it: after REOFFER_COOLDOWN_HOURS it may
         // be offered again (paid only). A pack's free preview he did see. Was: blocked for openPpvDays (7 days).
         const fresh = now - at < REOFFER_COOLDOWN_HOURS * 3600_000;
