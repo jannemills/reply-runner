@@ -24,6 +24,9 @@ export const LIVE_FAN_MINUTES = 15;
 // The owner's longer streak (MAX_FREE_STREAK, 24 Nov) still applies over the day.
 export const FREE_PER_HOUR = 2;
 export const VIP_FREE_PER_HOUR = 3;
+// Owner, 4 Dec 2026 ("several free photos can be applied at the beginning of the conversation and we should connect to the person"):
+// a fan who never paid may get up to rules.freeBeforeFirstBuy free photo messages in a row, and this many in an hour, before his first unlock.
+export const FIRST_BUYER_FREE_PER_HOUR = 3;
 const FREE_HOUR_MS = 60 * 60_000;
 export const FORMAT_SWITCH_HOURS = 6;
 // Owner, 26 Nov 2026: "we should be able to send same ppv photos if they were not bought before": an unbought paid photo can be offered again after this.
@@ -402,7 +405,7 @@ export function photoRefusal(kind, h, now, priceUsd, rules, firstBuyer = false) 
   // Review, 24 Nov 2026 (12 hours): offers kept going to fans who had said they could not pay. A purchase after the hold ends it.
   const hold = h.paymentHold && !(h.lastBoughtAt && h.lastBoughtAt > h.paymentHold.setAt) ? h.paymentHold : null;
   if (hold && kind !== "free")
-    return "He told you he cannot pay right now, so no new paid offer: help him with the one concrete step that fits, keep it warm and short, and wait. When he says it works again, call payment_trouble with works_again, then make one small easy offer.";
+    return "He told you he cannot pay right now, so no new paid offer. If you have already helped him with it once, say nothing more about the card, paying, unlocking or the locked photo unless he brings it up: talk about him and keep it warm. When he says it works again, call payment_trouble with works_again, then make one small easy offer.";
   if (hold && kind === "free" && h.lastFreeAt && h.lastFreeAt > hold.setAt)
     return "He told you he cannot pay right now and already got a free photo since then. No more photos for now: keep the chat warm in words.";
   // Owner, 10 Nov 2026: a fan who never paid gets a few free photos, then a small first unlock instead of more free ones.
@@ -411,9 +414,13 @@ export function photoRefusal(kind, h, now, priceUsd, rules, firstBuyer = false) 
     return `He has had ${h.freePhotos} free photos and never paid. No more free ones: his next photo is his small, easy paid first unlock (one paid single, priced for him).`;
   const isPack = kind === "pack";
   if (kind === "pack") kind = "paid";
-  if (kind === "free" && h.freeStreak >= (h.freeStreakLimit ?? MAX_FREE_STREAK))
+  // Owner, 4 Dec 2026: the warm-up for a fan who never paid may be several free photos (rules.freeBeforeFirstBuy caps them).
+  const warmUp = firstBuyer && rules.freeBeforeFirstBuy != null;
+  const streakLimit = warmUp ? Math.max(h.freeStreakLimit ?? MAX_FREE_STREAK, rules.freeBeforeFirstBuy) : (h.freeStreakLimit ?? MAX_FREE_STREAK);
+  const hourLimit = warmUp ? Math.max(h.freeHourLimit ?? FREE_PER_HOUR, FIRST_BUYER_FREE_PER_HOUR) : (h.freeHourLimit ?? FREE_PER_HOUR);
+  if (kind === "free" && h.freeStreak >= streakLimit)
     return `He has had ${h.freeStreak} free photo messages in a row with no paid offer after them. No more free ones now: send a paid single of what he asked for, priced from what he has paid (no higher than that if he left that price locked), no free photo after he buys.`;
-  if (kind === "free" && h.freeLastHour >= (h.freeHourLimit ?? FREE_PER_HOUR))
+  if (kind === "free" && h.freeLastHour >= hourLimit)
     return `He has had ${h.freeLastHour} free photos in the last hour with no paid offer after them. No more free ones now: if he is warm, this photo is the priced step (send_photo kind paid or send_ppv_pack, his own words as the caption). If a paid offer is refused too, answer in words only.`;
   // fv-17 check, 28 Nov 2026: a $0 fan who asked for something free twice got only the locked offer and went quiet. One who never had a free
   // photo may get one next to the locked offer (owner, 26 Nov: two free, then paid); the 30-minute wait is for fans who already had free ones.

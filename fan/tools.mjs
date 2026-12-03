@@ -514,7 +514,7 @@ export class JobTools {
         // hot fan got four free photos and no offer for hours. Say plainly when the hold is over.
         const holdEnded = !hold && /^Payment hold:/m.test(String(notesText ?? ""));
         const holdText = hold && !(history.lastBoughtAt && history.lastBoughtAt > hold.setAt)
-          ? `\nPayment hold: he said he cannot pay right now (until ${new Date(hold.until).toISOString().slice(0, 16)} UTC, or until he says it works or buys). No new paid offer; help him and stay warm.`
+          ? `\nPayment hold: he said he cannot pay right now (until ${new Date(hold.until).toISOString().slice(0, 16)} UTC, or until he says it works or buys). No new paid offer. Once you have helped him with it, do not mention the card, paying, unlocking or the locked photo again unless he does: every further reminder reads as "always about money". Talk about him and stay warm.`
           : holdEnded
             ? "\nPayment hold: ENDED. Whatever your notes say about cannot_pay or \"no offers\", that is over: when he is hot, make one small, easy paid offer (or ask once, lightly, whether his payment works now) instead of more free photos. If he says again it still fails, call payment_trouble again."
           : "";
@@ -560,7 +560,7 @@ export class JobTools {
         const cannot = args.state === "cannot_pay";
         await this.api.putNotes(this.fanUuid, withPaymentHold(notes, cannot ? String(args.reason ?? "cannot pay right now") : null, this.now()));
         return ok(cannot
-          ? "Noted. No new paid offer to him for now and at most one free photo. Help him with the one concrete step that fits, stay warm, and when he says it works, call payment_trouble with works_again."
+          ? "Noted. No new paid offer to him for now and at most one free photo. Help him with the one concrete step that fits, in this reply only; after that do not bring up the card, paying or unlocking again unless he does. Stay warm, and when he says it works, call payment_trouble with works_again."
           : "Noted. His payment works again: one small, easy offer may go out now.");
       }
       case "mark_english":
@@ -783,7 +783,7 @@ export class JobTools {
           return refuse(
             `Not sent: you have written ${limit}+ text replies to him with no photo, and he has never paid. Free talk is what he came for; more of it teaches him not to pay. ` +
               "Turn his own last words into the caption of ONE small paid single (send_photo kind paid, small and easy, priced for him): call send_photo NOW, before any send_reply, with your line as its caption. Only if it is refused, send_reply with words. " +
-              "If he said his card or payment does not work, give one concrete help (add or change the card in Fanvue settings, try the app) and do not send a new offer; keep the text short and do not continue explicit talk for free. " +
+              "If he said his card or payment does not work, give one concrete help once (add or change the card in Fanvue settings, try the app), never again after you already did, and do not send a new offer; keep the text short and do not continue explicit talk for free. " +
               "If he has said no to a small unlock, send_reply again with one short plain line.",
           );
         }

@@ -88,14 +88,28 @@ if (res.status === 404) {
     } catch {
       /* the not-answered filter above still covers the usual case */
     }
+    // Sales check, 4 Dec 2026 (madyidjrjfkfk unanswered since 30 Nov; the dashboard showed "sweep: catch-up: 429"): one rate-limited
+    // read used to end the whole catch-up, so every fan later in the list was never checked. Now a 429 waits and retries once, and
+    // any other failure skips only that fan.
+    const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+    let failed = 0;
     for (const fan of waiting) {
       if ((skip.has(fan) && !lifted.has(fan)) || !inScope(fan)) continue;
-      const messages = await api.fetchMessages(fan);
+      let messages;
+      try {
+        messages = await api.fetchMessages(fan);
+      } catch (err) {
+        if (err?.status !== 429) { failed++; continue; }
+        await pause(5000);
+        messages = await api.fetchMessages(fan).catch(() => null);
+        if (!messages) { failed++; continue; }
+      }
       const newest = newestPersonal(messages);
       if (!newest || !needsReply([newest], fan)) continue;
       if (ctx.swept[fan] === newest.uuid && !retry.has(fan)) continue;
       result.candidates.push({ fan, newest: newest.uuid, ...(justJoined(messages) ? { fresh: true } : {}) });
     }
+    if (failed) result.error ??= `catch-up: ${failed} chat(s) could not be read`;
   } catch (err) {
     result.error ??= `catch-up: ${err.status ?? "failed"}`;
   }
