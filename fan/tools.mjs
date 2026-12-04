@@ -23,7 +23,7 @@ import { replacementDue, withReplacement, ignoreLiftDue,
   withStopLine,
   withUsedMomentSet,
   withPaymentHold,
-  neverAnswered,
+  herReplies,
 } from "./chat.mjs";
 import { withTypo } from "./typo.mjs";
 import { MAX_VOICE_WORDS, speak, spokenText, voiceName, wordCount } from "./voice.mjs";
@@ -284,8 +284,10 @@ const PROVEN_BUYER_REPLIES = 5;
 const ok = (text) => ({ text });
 const refuse = (text) => ({ text, isError: true });
 // Owner, 5 Dec 2026: "we immediately replied with photo after one minute, we are spamming, we look like a bot".
+// Later the same night: "the photo might come even after 3rd-4th reply". No photo in her first three replies to him.
+const WORDS_ONLY_REPLIES = 3;
 const FIRST_REPLY_NO_PHOTO =
-  "Not sent: this is your first reply to him. A photo in his first minute reads like a bot. Answer what he wrote with send_reply, " +
+  `Not sent: you have answered him fewer than ${WORDS_ONLY_REPLIES} times. A photo this early reads like a bot. Answer what he wrote with send_reply, ` +
   "in your own words, like a person texting back; no photo, no price. Photos come later, once you two are talking.";
 
 /**
@@ -612,10 +614,10 @@ export class JobTools {
     return turn;
   }
 
-  /** Her first personal reply to a fan who wrote: words only, no photo (owner, 5 Dec 2026). */
+  /** Her first three replies to a fan who wrote: words only, no photo (owner, 5 Dec 2026). */
   async #firstReply() {
     if (this.followUp || this.freeHook || this.thanks || this.research) return false;
-    this.firstReplyKnown ??= this.readChat(SALES_HISTORY_MESSAGES).then((chat) => neverAnswered(chat, this.fanUuid)).catch(() => false);
+    this.firstReplyKnown ??= this.readChat(SALES_HISTORY_MESSAGES).then((chat) => herReplies(chat, this.fanUuid) < WORDS_ONLY_REPLIES).catch(() => false);
     return this.firstReplyKnown;
   }
 
@@ -724,7 +726,7 @@ export class JobTools {
     if (!text) return refuse("Refused: no links, no mention of AI, and at most 600 characters. Rewrite it without those.");
 
     // Owner, 27 Nov 2026: money is never turned away and a fan who is writing is never sent away.
-    // Owner, 5 Dec 2026: her first reply to him is words only, so nothing here pushes a photo into it.
+    // Owner, 5 Dec 2026: her first three replies to him are words only, so nothing here pushes a photo into them.
     const firstReply = await this.#firstReply();
     const selling = !firstReply && !this.thanks && !this.noSale && !this.noOffers && !this.research;
     if (selling) {
