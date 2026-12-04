@@ -11,7 +11,9 @@ import { JobTools, RESEARCH_TOOLS, TOOLS } from "./fan/tools.mjs";
 const { JOB_ID, WORKER_URL, JOB_SECRET } = process.env;
 if (!/^[0-9a-f-]{36}$/.test(JOB_ID ?? "")) throw new Error("bad job id");
 
-// A like or comment on her post gets a message only if she has not written to him in this long (no double texting).
+// A like or comment on her post gets a nudge only when there is no active conversation: no personal message either way for this long.
+const ENGAGE_ACTIVE_CHAT_MS = 24 * 3600_000;
+const ENGAGE_REPEAT_MS = 48 * 3600_000; // and at most one such thank-you per fan in this long
 // The bot keeps out of a chat this long after Andrea typed in it herself. Each message she types restarts it, so it never answers
 // on top of her. Owner, 28 Nov 2026: at 8 minutes a fan who answered her waited while ready to buy. 1 minute for a new fan.
 const OWNER_ACTIVE_MS = 2 * 60_000;
@@ -125,20 +127,23 @@ if (jobRes.status === 404) {
     // answered instead). Owner, 10 Nov 2026: "the on-like should always trigger", so no 30-minute gap after her own
     // message any more. In a chat where he never wrote, no photo.
     const engaged = !wrote && !thanks && !reaction && job.engagement ? job.engagement.kind : null;
-    // Owner, 25 Nov 2026: a like or comment gets a fixed "🤍" 20 s after it (the Worker sets sendAt), with no model run and no filter.
+    // Owner, 5 Dec 2026: with no active conversation, a like or comment gets a fixed short thank-you 20 s after it (the Worker
+    // sets sendAt), with no model run and no filter. In an active conversation nothing is sent.
     if (engaged) {
+      if (hersNewest && Date.now() - Date.parse(hersNewest.sentAt) < ENGAGE_ACTIVE_CHAT_MS) return void (await post("", { done: true, skipped: "answered" }));
+      if (messages.some((m) => m.sender.uuid !== fanUuid && /^thanks for the (like|comment)$/.test(m.text ?? "") && Date.now() - Date.parse(m.sentAt) < ENGAGE_REPEAT_MS)) return void (await post("", { done: true, skipped: "answered" }));
       const gate = await post("/may-send", {}).then((r) => (r.ok ? r.json() : { ok: false })).catch(() => ({ ok: false }));
       if (!gate.ok) return void (await post("", { done: true, skipped: "answered" }));
       const hold = job.sendAt ? Math.min(job.sendAt - Date.now(), 60_000) : 0;
       if (hold > 0) await new Promise((r) => setTimeout(r, hold));
-      // He wrote or someone answered by hand while we waited: his message is answered instead, no heart.
+      // He wrote or someone answered by hand while we waited: his message is answered instead, no nudge.
       const latest = await api.fetchMessages(fanUuid);
       if (needsReply(latest, fanUuid) || latest[0]?.uuid !== newest?.uuid) return void (await post("", { done: true, skipped: "answered" }));
-      // Review, 26 Nov 2026: a lone heart 17 s to 3 min after the welcome automation read as a double send. No heart when her side
+      // Review, 26 Nov 2026: a lone nudge 17 s to 3 min after the welcome automation read as a double send. No nudge when her side
       // (automations included) wrote in the last 5 minutes.
       const lastOurs = latest[0] && latest[0].sender.uuid !== fanUuid ? Date.parse(latest[0].sentAt) || 0 : 0;
       if (lastOurs && Date.now() - lastOurs < 5 * 60_000) return void (await post("", { done: true, skipped: "answered" }));
-      await api.sendText(fanUuid, "🤍");
+      await api.sendText(fanUuid, `thanks for the ${engaged}`);
       const sent = (await api.fetchMessages(fanUuid).catch(() => []))[0];
       return void (await post("", { done: true, followUp: true, replied: true, sentUuid: sent && sent.sender.uuid !== fanUuid ? sent.uuid : undefined }));
     }
