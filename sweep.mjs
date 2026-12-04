@@ -135,8 +135,10 @@ if (res.status === 404) {
       .filter((f) => f.createdAt && Date.now() - f.createdAt < 48 * 3600_000 && !f.lastByFan && !excluded.has(f.uuid) && inScope(f.uuid) && !skip.has(f.uuid) && !(ctx.ignoreListUuid && f.lists.includes(ctx.ignoreListUuid)))
       .map((f) => f.uuid);
     // Owner, 28 Nov 2026: someone who subscribed again and stayed silent gets a personal opener too (once per re-subscription).
+    // Review, 4 Dec 2026: a return to an old chat can carry any welcome automation (NEW_FREE_TRIAL, NEW_FOLLOWER), not only RE_SUBSCRIBED;
+    // such a chat is older than 48 hours, so it was in neither list and got no opener. Any chat whose newest message is a fresh welcome counts.
     result.returned = allFans
-      .filter((f) => /^AUTOMATED_RE_?SUBSCRIBED/.test(f.lastType) && Date.now() - f.lastAt < 48 * 3600_000 && !excluded.has(f.uuid) && inScope(f.uuid) && !skip.has(f.uuid) && !(ctx.ignoreListUuid && f.lists.includes(ctx.ignoreListUuid)))
+      .filter((f) => /^AUTOMATED_(NEW_(FOLLOWER|SUBSCRIBER|FREE_TRIAL)|RE_?SUBSCRIBED)/.test(f.lastType) && Date.now() - f.lastAt < 48 * 3600_000 && !excluded.has(f.uuid) && inScope(f.uuid) && !skip.has(f.uuid) && !(ctx.ignoreListUuid && f.lists.includes(ctx.ignoreListUuid)))
       .map((f) => ({ fan: f.uuid, at: f.lastAt }));
     if (ctx.usaListUuid) result.english = allFans.filter((f) => f.lists.includes(ctx.usaListUuid)).map((f) => f.uuid); // owner, 15 Nov 2026: English speakers have no quiet hours
     if (ctx.ignoreListUuid) result.ignored = allFans.filter((f) => ignoredNow(f.uuid, f.lists)).map((f) => f.uuid);

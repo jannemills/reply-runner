@@ -14,10 +14,14 @@ const RE_SUBSCRIBED = /^AUTOMATED_RE_?SUBSCRIBED/;
 /**
  * When he subscribed again (ms), if that was in the last 48 hours and only automations and mass messages came after it; else 0.
  * Owner, 28 Nov 2026: a silent re-subscriber gets a personal opener too, not just the automatic message.
+ * Review, 4 Dec 2026: a fan came back to his old chat on a free trial, so Fanvue sent AUTOMATED_NEW_FREE_TRIAL, not
+ * RE_SUBSCRIBED, and he heard nothing personal for 22 h. Any welcome automation in a chat that already had personal messages before it is a return too.
  */
 export function cameBackAt(newestFirst, now = Date.now()) {
-  for (const m of newestFirst) {
-    if (RE_SUBSCRIBED.test(String(m.type ?? ""))) {
+  for (let i = 0; i < newestFirst.length; i++) {
+    const m = newestFirst[i];
+    const type = String(m.type ?? "");
+    if (RE_SUBSCRIBED.test(type) || (WELCOME.test(type) && newestFirst.slice(i + 1).some((o) => !isAutomatedOrBroadcast(o)))) {
       const at = Date.parse(m.sentAt) || 0;
       return now - at < 48 * 3600_000 ? at : 0;
     }

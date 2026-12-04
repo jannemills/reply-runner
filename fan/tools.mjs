@@ -531,13 +531,15 @@ export class JobTools {
         const when = (ms) => new Date(ms).toISOString().slice(5, 16).replace("T", " ");
         const shown = (o) => [...new Set(o.uuids.map((u) => shows.get(u)).filter(Boolean))].slice(0, 2).join(" / ");
         const openText = history.open.length
-          ? `\nLocked offers he has not opened (newest first): ${history.open.map((o) => `$${o.usd}${o.count > 1 ? ` pack of ${o.count}` : ""}, ${when(o.at)} UTC${shown(o) ? ` (${shown(o)})` : ""}`).join("; ")}. If he asks what one is, tell him this truthfully in your own soft words: never "surprise", never more than it shows.`
+          ? `\nLocked offers he has not opened (newest first): ${history.open.map((o) => `$${o.usd}${o.count > 1 ? ` pack of ${o.count}` : ""}, ${when(o.at)} UTC${shown(o) ? ` (${shown(o)})` : ""}`).join("; ")}. If he asks what one is, tell him this truthfully in your own soft words: never "surprise", never more than it shows. Point at a locked one at most once after sending it; after that only he brings it up.`
           : "";
         const paidLeftList = pool ? paidCandidates(pool, history, this.vip || history.bought > 0) : [];
         const byLevel = [0, 1, 2, 3].map((l) => paidLeftList.filter((p) => p.level === l).length);
         const levelText = byLevel.some(Boolean) ? `\nUnseen paid photos by how much they show: ${byLevel[0]} dressed, ${byLevel[1]} lingerie or underwear, ${byLevel[2]} nude, ${byLevel[3]} fully explicit. Promise only what is there.` : "";
+        // Review, 4 Dec 2026: a fan who bought three times in ten minutes got a fourth offer at once and said he no longer wants to pay for photos.
+        const recentBuys = history.offers.filter((o) => o.boughtAt && this.now() - o.boughtAt < 3 * 3600_000).length;
         const boughtText = history.lastBought
-          ? `\nHis last purchase: $${history.lastBought.usd}${history.lastBought.count > 1 ? ` for ${history.lastBought.count} photos` : ""}, ${when(history.lastBought.at)} UTC. There is no price limit: if he bought without hesitating, the same price again is a miss, so jump clearly higher with the next offer, not by a dollar or two (or a pack with a preview), as far as you feel he will pay. Hold or lower it only after he left an offer locked, objected to a price or hinted at his budget.`
+          ? `\nHis last purchase: $${history.lastBought.usd}${history.lastBought.count > 1 ? ` for ${history.lastBought.count} photos` : ""}, ${when(history.lastBought.at)} UTC. There is no price limit: if he bought without hesitating, the same price again is a miss, so go higher by a step he will still take (a few dollars under about $10, about a third above, more for a clearly bolder photo he asked for), or a pack with a preview for more money. Hold or lower it only after he left an offer locked, objected to a price or hinted at his budget.${recentBuys >= 3 ? ` He bought ${recentBuys} times in the last 3 hours: he may be full, so the next offer waits until he asks or brings new heat.` : ""}`
           : "";
         const answersText = history.offers.length ? `\nHis answers to your prices (newest first): ${priceAnswers(history.offers, this.now())}.` : "";
         return ok(`${profileText(insights, history, this.rules)}\n${photos}${levelText}${openText}${answersText}${boughtText}${holdText}`);
@@ -1454,7 +1456,7 @@ export class JobTools {
       suggested.length ? `Fanvue's own suggested price: ${pack ? `$${sum} for the photos together (${suggested.map((n) => `$${n}`).join(", ")})` : `$${suggested[0]}`}. A reference from the platform, not a ceiling.` : "",
       history.offers?.length ? `His answers to your prices (newest first): ${priceAnswers(history.offers, this.now())}.` : "He has had no paid offer from you yet.",
       history.lastBought ? `He paid $${history.lastBought.usd}${history.lastBought.count > 1 ? ` for ${history.lastBought.count} photos` : ""} last.` : "",
-      `Now price exactly this ${pack ? "pack" : "photo"} (rule 62): the most you judge he will pay, with no ceiling. Quick unlocks with no word about money mean clearly higher than his last price (half again, double or more, never a dollar or two); bolder content, a closer match to what he asked for, more heat and signs of money push it higher still; only a fresh price objection, a budget hint or locked offers bring it down. Then call ${pack ? "send_ppv_pack" : "send_photo kind paid"} with the same nude and wants, your caption and price_usd: that sends exactly this one.`,
+      `Now price exactly this ${pack ? "pack" : "photo"} (rule 62): the most you judge he will pay, with no ceiling. Quick unlocks with no word about money mean higher than his last price, by a step he will still take: singles under about $10 a few dollars, above that about a third, double only for a clearly bolder photo he just asked for while hot (a leap far past it stays locked); bolder content, a closer match to what he asked for, more heat and signs of money push it higher still; only a fresh price objection, a budget hint or locked offers bring it down. Then call ${pack ? "send_ppv_pack" : "send_photo kind paid"} with the same nude and wants, your caption and price_usd: that sends exactly this one.`,
     ];
     return lines.filter(Boolean).join("\n");
   }
