@@ -242,7 +242,7 @@ if (jobRes.status === 404) {
       vip: !!job.vip,
       voice: !!job.voice && !isUsa, // owner, 21 Nov 2026: voice notes only for Serbian fans on VOICE_FAN_UUIDS
       trimChat: !!job.trimChat,
-      sendAt: followUp || (wrote && justJoined(messages)) ? undefined : job.sendAt, // a new fan's message is never held (owner, 28 Nov 2026)
+      sendAt: followUp ? undefined : job.sendAt, // owner, 5 Dec 2026: a new fan's reply is held to its random 0-3 min send time too
       rules: job.rules,
       usaListUuid: job.usaListUuid,
       ignoreListUuid: job.ignoreListUuid,
