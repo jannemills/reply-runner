@@ -26,6 +26,12 @@ export function cameBackAt(newestFirst, now = Date.now()) {
   return 0;
 }
 
+/**
+ * True when she (bot or by hand) has never answered him personally in these messages: this is her first reply to him.
+ * Owner, 5 Dec 2026: a new fan who asked "how's your day going?" got only a free photo a minute later; that reads like a bot.
+ */
+export const neverAnswered = (newestFirst, fanUuid) => !newestFirst.some((m) => !isAutomatedOrBroadcast(m) && m.sender?.uuid !== fanUuid);
+
 /** True when the newest personal message came from the fan. */
 export const needsReply = (newestFirst, fanUuid) => newestPersonal(newestFirst)?.sender.uuid === fanUuid;
 
