@@ -23,6 +23,7 @@ import { replacementDue, withReplacement, ignoreLiftDue,
   withStopLine,
   withUsedMomentSet,
   withPaymentHold,
+  neverAnswered,
 } from "./chat.mjs";
 import { withTypo } from "./typo.mjs";
 import { MAX_VOICE_WORDS, speak, spokenText, voiceName, wordCount } from "./voice.mjs";
@@ -282,6 +283,10 @@ const PROVEN_BUYER_REPLIES = 5;
 
 const ok = (text) => ({ text });
 const refuse = (text) => ({ text, isError: true });
+// Owner, 5 Dec 2026: "we immediately replied with photo after one minute, we are spamming, we look like a bot".
+const FIRST_REPLY_NO_PHOTO =
+  "Not sent: this is your first reply to him. A photo in his first minute reads like a bot. Answer what he wrote with send_reply, " +
+  "in your own words, like a person texting back; no photo, no price. Photos come later, once you two are talking.";
 
 /**
  * Review, 24 Nov 2026 (evening): "evo nesto malo smelije" and "ovu pazi" went out with no photo attached. A line that announces a picture
@@ -538,16 +543,20 @@ export class JobTools {
         return ok(`${profileText(insights, history, this.rules)}\n${photos}${levelText}${openText}${answersText}${boughtText}${holdText}`);
       }
       case "send_photo":
+        if (await this.#firstReply()) return refuse(FIRST_REPLY_NO_PHOTO);
         return this.#exclusive("One photo per reply. Stop here.", () => this.#sendPhoto(args), () => this.photoSent);
       case "send_ppv_pack":
+        if (await this.#firstReply()) return refuse(FIRST_REPLY_NO_PHOTO);
         return this.#exclusive("One photo message per reply. Stop here.", () => this.#sendPack(args), () => this.photoSent);
       case "send_moment_photos":
+        if (await this.#firstReply()) return refuse(FIRST_REPLY_NO_PHOTO);
         return this.#exclusive(
           this.vip ? `At most ${VIP_MOMENT_SETS_PER_REPLY} sets per reply. Stop here.` : "One free photo message from the sets per reply. Stop here.",
           () => this.#sendMomentPhotos(args),
           () => this.momentSets >= (this.vip ? VIP_MOMENT_SETS_PER_REPLY : MOMENT_SETS_PER_REPLY),
         );
       case "send_selfie":
+        if (await this.#firstReply()) return refuse(FIRST_REPLY_NO_PHOTO);
         return this.#exclusive("One photo message per reply. Stop here.", () => this.#sendSelfie(args), () => this.photoSent || this.momentSent);
       case "send_tip_photos":
         return this.#exclusive("One photo message per reply. Stop here.", () => this.#sendTipPhotos(args), () => this.photoSent || this.momentSent);
@@ -599,6 +608,13 @@ export class JobTools {
     const turn = this.#queue.then(() => (alreadyDone() ? refuse(message) : run()));
     this.#queue = turn.catch(() => {});
     return turn;
+  }
+
+  /** Her first personal reply to a fan who wrote: words only, no photo (owner, 5 Dec 2026). */
+  async #firstReply() {
+    if (this.followUp || this.freeHook || this.thanks || this.research) return false;
+    this.firstReplyKnown ??= this.readChat(SALES_HISTORY_MESSAGES).then((chat) => neverAnswered(chat, this.fanUuid)).catch(() => false);
+    return this.firstReplyKnown;
   }
 
   async readChat(wanted) {
@@ -706,7 +722,9 @@ export class JobTools {
     if (!text) return refuse("Refused: no links, no mention of AI, and at most 600 characters. Rewrite it without those.");
 
     // Owner, 27 Nov 2026: money is never turned away and a fan who is writing is never sent away.
-    const selling = !this.thanks && !this.noSale && !this.noOffers && !this.research;
+    // Owner, 5 Dec 2026: her first reply to him is words only, so nothing here pushes a photo into it.
+    const firstReply = await this.#firstReply();
+    const selling = !firstReply && !this.thanks && !this.noSale && !this.noOffers && !this.research;
     if (selling) {
       const his = newFanMessages(latest, fanUuid);
       const held = saysCannotPay(his) || Boolean(paymentHold(await api.getNotes(fanUuid).catch(() => null), this.now()));
@@ -734,7 +752,7 @@ export class JobTools {
     }
 
     // He asked to see her and she has photos for him: the photo goes out in this reply, not only words (owner, 6 Nov 2026).
-    if (!this.photoSent && !this.followUp && !this.thanks && !this.noSale && !this.noOffers && !this.research && (await this.#photoAskOpen())) {
+    if (!firstReply && !this.photoSent && !this.followUp && !this.thanks && !this.noSale && !this.noOffers && !this.research && (await this.#photoAskOpen())) {
       if (!this.photoNudged) {
         this.photoNudged = true;
         this.offerOwed = true;
@@ -749,7 +767,7 @@ export class JobTools {
 
     // Sales check, 28 Nov 2026: next to a locked offer he did not open, he kept writing and she kept answering in words about the
     // locked one. Once per job, while the stall is short (lockedStall/stallDue), and only when a smaller single may go out right now.
-    if (!this.photoSent && !this.photoTried && !this.followUp && !this.thanks && !this.noSale && !this.noOffers && !this.research && !this.stallNudged) {
+    if (!firstReply && !this.photoSent && !this.photoTried && !this.followUp && !this.thanks && !this.noSale && !this.noOffers && !this.research && !this.stallNudged) {
       const chat = await this.readChat(SALES_HISTORY_MESSAGES).catch(() => null);
       const stall = chat ? lockedStall(chat, fanUuid, this.now()) : null;
       if (stallDue(stall)) {
@@ -775,7 +793,7 @@ export class JobTools {
 
     // A fan who never paid must not get endless free text (owner, 15 Nov 2026: 14 hours of free sexting, no sale). After many text
     // replies with no photo, the next step is the small first unlock; one refusal, then the reply may go out so he is never left unanswered.
-    if (!this.photoSent && !this.followUp && !this.thanks && !this.noSale && !this.noOffers && !this.research && !this.vip && !this.freeTalkNudged) {
+    if (!firstReply && !this.photoSent && !this.followUp && !this.thanks && !this.noSale && !this.noOffers && !this.research && !this.vip && !this.freeTalkNudged) {
       const limit = this.rules.freeTalkMaxReplies ?? 12;
       const chat = await this.readChat(SALES_HISTORY_MESSAGES).catch(() => null);
       if (chat && freeTalkRun(chat, this.fanUuid) >= limit) {
@@ -796,7 +814,7 @@ export class JobTools {
     // Review, 24 Nov 2026 (12 hours): long warm chats with buyers got no priced step for 35-80 messages. Once, when about
     // buyerTalkMaxReplies of her messages went out since her newest paid one and a paid offer is allowed now, remind the model.
     // Review, 25 Nov 2026 ("we sell very less even to hot fans"): VIPs and fans who never paid get the reminder too, after 10 messages.
-    if (!this.photoSent && !this.followUp && !this.thanks && !this.noSale && !this.noOffers && !this.research && !this.buyerTalkNudged && !this.freeTalkNudged) {
+    if (!firstReply && !this.photoSent && !this.followUp && !this.thanks && !this.noSale && !this.noOffers && !this.research && !this.buyerTalkNudged && !this.freeTalkNudged) {
       const base = this.rules.buyerTalkMaxReplies ?? 10;
       const chat = await this.readChat(SALES_HISTORY_MESSAGES).catch(() => null);
       const notesNow = chat ? await api.getNotes(fanUuid).catch(() => null) : null;
