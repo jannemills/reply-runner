@@ -33,7 +33,7 @@ export function cameBackAt(newestFirst, now = Date.now()) {
 /**
  * How many replies she (bot or by hand) has given him in these messages: each run of her personal messages counts once.
  * Owner, 5 Dec 2026: a new fan who asked "how's your day going?" got only a free photo a minute later; that reads like a bot.
- * The first photo may come in her fourth reply at the earliest ("the photo might come even after 3rd-4th reply").
+ * The runner refuses a photo in her first reply; after that the model places the first photo where it fits (owner: "this should be smart").
  */
 export function herReplies(newestFirst, fanUuid) {
   let count = 0;
