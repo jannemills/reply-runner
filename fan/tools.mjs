@@ -405,13 +405,14 @@ export class JobTools {
    * @param {boolean} o.followUp
    * @param {boolean} [o.thanks] this reply thanks him for a tip: no paid photo in it
    * @param {boolean} [o.noSale] he had a refund or chargeback: no paid photo and no offer
+   * @param {boolean} [o.noOffers] he asked not to be sold to (owner, 5 Dec 2026): no paid photo and no offer, tip thanks still allowed
    * @param {number} [o.sendAt] earliest time the first message may go out
    * @param {object} o.rules sales numbers from the Worker
    * @param {string} o.usaListUuid
    * @param {string=} o.ignoreListUuid
    * @param {() => Promise<{ok: boolean, reason?: string}>} o.gate asks the Worker whether sending is still allowed (pause, daily cap)
    */
-  constructor({ api, fanUuid, newestUuid, followUp, freeHook, thanks, tipGift, noSale, vip, trimChat, research, voice, speakFn, sendAt, rules, usaListUuid, ignoreListUuid, gate, lines, sleep, now, random }) {
+  constructor({ api, fanUuid, newestUuid, followUp, freeHook, thanks, tipGift, noSale, noOffers, vip, trimChat, research, voice, speakFn, sendAt, rules, usaListUuid, ignoreListUuid, gate, lines, sleep, now, random }) {
     // fv-17 check, 28 Nov 2026: the same sentence went to several fans within hours. lines.check(hashes) says whether one of these
     // six-word runs went to any fan in the last 48 h; lines.add(hashes) records a sent reply. Only hashes leave the runner, never text.
     this.lines = lines ?? null;
@@ -428,6 +429,7 @@ export class JobTools {
     this.thanks = !!thanks;
     this.tipGift = !!tipGift; // owner, 19 Nov 2026: a tip earns photos, so the thank-you may carry up to three (free stock only since 28 Nov 2026)
     this.noSale = !!noSale;
+    this.noOffers = !!noOffers;
     this.vip = !!vip;
     this.trimChat = !!trimChat;
     this.sendAt = sendAt;
@@ -553,6 +555,7 @@ export class JobTools {
         return this.#exclusive("One photo message per reply. Stop here.", () => this.#sendReplacementPhotos(args), () => this.photoSent || this.momentSent);
       case "ready_for_offer":
         if (this.noSale) return refuse("He is sold nothing after a refund or chargeback. Keep the chat warm and friendly.");
+        if (this.noOffers) return refuse("He asked you not to sell to him. No offer; keep the chat warm and personal.");
         this.alerts.push({ kind: "offer", reason: String(args.reason ?? "") });
         return ok("Noted. Keep the chat going as normal and say nothing about a photo.");
       case "payment_trouble": {
@@ -574,7 +577,7 @@ export class JobTools {
         const history = salesHistory(await this.readChat(SALES_HISTORY_MESSAGES), this.fanUuid, this.now(), this.rules);
         const insights = await this.api.getFanInsights(this.fanUuid).catch(() => null);
         const notesNow = await this.api.getNotes(this.fanUuid).catch(() => "");
-        const why = notBuyingRefusal(insights, history, this.now(), this.rules, { vip: this.vip, noSale: this.noSale, followUp: this.followUp, payTrouble: /^Payment hold:/m.test(String(notesNow ?? "")) });
+        const why = notBuyingRefusal(insights, history, this.now(), this.rules, { vip: this.vip, noSale: this.noSale || this.noOffers, followUp: this.followUp, payTrouble: /^Payment hold:/m.test(String(notesNow ?? "")) });
         if (why) return refuse(why);
         // Taken off "ignore" for one more try in the last days (he subscribed again): not straight back on it.
         if (!ignoreLiftDue(notesNow, this.now(), RETRY_AFTER_JOIN_DAYS * 24 * 3600_000))
@@ -703,7 +706,7 @@ export class JobTools {
     if (!text) return refuse("Refused: no links, no mention of AI, and at most 600 characters. Rewrite it without those.");
 
     // Owner, 27 Nov 2026: money is never turned away and a fan who is writing is never sent away.
-    const selling = !this.thanks && !this.noSale && !this.research;
+    const selling = !this.thanks && !this.noSale && !this.noOffers && !this.research;
     if (selling) {
       const his = newFanMessages(latest, fanUuid);
       const held = saysCannotPay(his) || Boolean(paymentHold(await api.getNotes(fanUuid).catch(() => null), this.now()));
@@ -731,7 +734,7 @@ export class JobTools {
     }
 
     // He asked to see her and she has photos for him: the photo goes out in this reply, not only words (owner, 6 Nov 2026).
-    if (!this.photoSent && !this.followUp && !this.thanks && !this.noSale && !this.research && (await this.#photoAskOpen())) {
+    if (!this.photoSent && !this.followUp && !this.thanks && !this.noSale && !this.noOffers && !this.research && (await this.#photoAskOpen())) {
       if (!this.photoNudged) {
         this.photoNudged = true;
         this.offerOwed = true;
@@ -746,7 +749,7 @@ export class JobTools {
 
     // Sales check, 28 Nov 2026: next to a locked offer he did not open, he kept writing and she kept answering in words about the
     // locked one. Once per job, while the stall is short (lockedStall/stallDue), and only when a smaller single may go out right now.
-    if (!this.photoSent && !this.photoTried && !this.followUp && !this.thanks && !this.noSale && !this.research && !this.stallNudged) {
+    if (!this.photoSent && !this.photoTried && !this.followUp && !this.thanks && !this.noSale && !this.noOffers && !this.research && !this.stallNudged) {
       const chat = await this.readChat(SALES_HISTORY_MESSAGES).catch(() => null);
       const stall = chat ? lockedStall(chat, fanUuid, this.now()) : null;
       if (stallDue(stall)) {
@@ -772,7 +775,7 @@ export class JobTools {
 
     // A fan who never paid must not get endless free text (owner, 15 Nov 2026: 14 hours of free sexting, no sale). After many text
     // replies with no photo, the next step is the small first unlock; one refusal, then the reply may go out so he is never left unanswered.
-    if (!this.photoSent && !this.followUp && !this.thanks && !this.noSale && !this.research && !this.vip && !this.freeTalkNudged) {
+    if (!this.photoSent && !this.followUp && !this.thanks && !this.noSale && !this.noOffers && !this.research && !this.vip && !this.freeTalkNudged) {
       const limit = this.rules.freeTalkMaxReplies ?? 12;
       const chat = await this.readChat(SALES_HISTORY_MESSAGES).catch(() => null);
       if (chat && freeTalkRun(chat, this.fanUuid) >= limit) {
@@ -793,7 +796,7 @@ export class JobTools {
     // Review, 24 Nov 2026 (12 hours): long warm chats with buyers got no priced step for 35-80 messages. Once, when about
     // buyerTalkMaxReplies of her messages went out since her newest paid one and a paid offer is allowed now, remind the model.
     // Review, 25 Nov 2026 ("we sell very less even to hot fans"): VIPs and fans who never paid get the reminder too, after 10 messages.
-    if (!this.photoSent && !this.followUp && !this.thanks && !this.noSale && !this.research && !this.buyerTalkNudged && !this.freeTalkNudged) {
+    if (!this.photoSent && !this.followUp && !this.thanks && !this.noSale && !this.noOffers && !this.research && !this.buyerTalkNudged && !this.freeTalkNudged) {
       const base = this.rules.buyerTalkMaxReplies ?? 10;
       const chat = await this.readChat(SALES_HISTORY_MESSAGES).catch(() => null);
       const notesNow = chat ? await api.getNotes(fanUuid).catch(() => null) : null;
@@ -1253,6 +1256,7 @@ export class JobTools {
     const { api, fanUuid, rules } = this;
     if (this.followUp) return refuse("No photos in a follow-up. Stop here.");
     if (this.noSale) return refuse("He is sold nothing after a refund or chargeback: no paid photo. Stop here.");
+    if (this.noOffers) return refuse("He asked you not to sell to him: no paid photo. Stop here.");
     if (this.thanks) return refuse("No paid photo in a thank-you for his tip: the next offer waits until he flirts again. Stop here.");
     const priceUsd = args.price_usd === undefined ? undefined : Number(args.price_usd);
     const want = JSON.stringify({ nude: args.nude === true, wants: cleanWants(args.wants) });
@@ -1338,6 +1342,7 @@ export class JobTools {
     if (this.followUp && !(this.freeHook && kind === "free"))
       return refuse(this.freeHook ? "No paid photo before he has written: one free photo or selfie at most. Stop here." : "No photos in a follow-up. Stop here.");
     if (this.noSale && kind === "paid") return refuse("He is sold nothing after a refund or chargeback: no paid photo. Stop here.");
+    if (this.noOffers && kind === "paid") return refuse("He asked you not to sell to him: no paid photo. Stop here.");
     if (this.thanks && kind === "paid") return refuse("No paid photo in a thank-you for his tip: the next offer waits until he flirts again. Stop here.");
     const priceUsd = args.price_usd === undefined ? undefined : Number(args.price_usd);
     if (isHandedOver(await api.getNotes(fanUuid), this.now())) return refuse("This chat is with a person. Stop here.");

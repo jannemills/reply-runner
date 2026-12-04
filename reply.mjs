@@ -157,7 +157,7 @@ if (jobRes.status === 404) {
       !wrote && !thanks && !reaction && !engaged && !!job.reengage && !!newest && newest.sender.uuid !== fanUuid && !openerTaken &&
       quietNeededHours > 0 && quietMs >= quietNeededHours * 3600_000;
     const followUp = !thanks && !reaction && !engaged && !reengage && !!job.followUpAfter && stillNewest(messages, job.followUpAfter);
-    const quietFollowUp = followUp && !job.noSale && quietStarter(messages, fanUuid);
+    const quietFollowUp = followUp && !job.noSale && !job.noOffers && quietStarter(messages, fanUuid);
     if (!wrote && !followUp && !thanks && !reaction && !engaged && !reengage) {
       console.log(job.reengage ? "nothing sent: quiet time not reached or his message is newest" : "nothing sent: already answered");
       return void (await post("", { done: true, skipped: "answered" }));
@@ -239,6 +239,7 @@ if (jobRes.status === 404) {
       thanks,
       tipGift: thanks && !job.tip?.purchase, // a tip, not a purchase: the thank-you may carry free photos (owner, 19 Nov 2026; free stock only since 28 Nov)
       noSale: !!job.noSale,
+      noOffers: !!job.noOffers, // owner, 5 Dec 2026: he asked not to be sold to; a tip is still thanked with a photo
       vip: !!job.vip,
       voice: !!job.voice && !isUsa, // owner, 21 Nov 2026: voice notes only for Serbian fans on VOICE_FAN_UUIDS
       trimChat: !!job.trimChat,
