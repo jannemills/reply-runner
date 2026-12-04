@@ -285,15 +285,16 @@ const PROVEN_BUYER_REPLIES = 5;
 const ok = (text) => ({ text });
 const refuse = (text) => ({ text, isError: true });
 // Owner, 5 Dec 2026: "we immediately replied with photo after one minute, we are spamming, we look like a bot".
-// Later the same night: "the photo might come even after 3rd-4th reply". No photo in her first three replies to him.
-const WORDS_ONLY_REPLIES = 3;
+// Later: "the photo might come even after 3rd-4th reply", "but this should be smart". The code keeps only the floor (no photo in
+// her first reply); when the first photo fits after that, usually around her third or fourth reply, is the model's judgment.
+const WORDS_ONLY_REPLIES = 1;
 const EARLY_PAID =
   "Not sent: he has written two messages or fewer and has had no free photo from you yet. A lock this early reads like a vending machine and " +
-  "nobody bought one. Connect first: answer him in your own words only, with one piece of you and something easy for him to answer (your first " +
-  "three replies are words only anyway). The free teaser comes from your fourth reply, the priced one on his next ask or reaction after it, small for a first unlock.";
+  "nobody bought one. Connect first: answer him in your own words, with one piece of you and something easy for him to answer. " +
+  "The free teaser comes when it fits the chat (usually around your third or fourth reply), the priced one on his next ask or reaction after it, small for a first unlock.";
 const FIRST_REPLY_NO_PHOTO =
-  `Not sent: you have answered him fewer than ${WORDS_ONLY_REPLIES} times. A photo this early reads like a bot. Answer what he wrote with send_reply, ` +
-  "in your own words, like a person texting back; no photo, no price. Photos come later, once you two are talking.";
+  "Not sent: this is your first reply to him. A photo as the first answer reads like a bot. Answer what he wrote with send_reply, " +
+  "in your own words, like a person texting back; no photo, no price. The first photo comes later, where it fits the chat.";
 
 /**
  * Review, 24 Nov 2026 (evening): "evo nesto malo smelije" and "ovu pazi" went out with no photo attached. A line that announces a picture
@@ -619,7 +620,7 @@ export class JobTools {
     return turn;
   }
 
-  /** Her first three replies to a fan who wrote: words only, no photo (owner, 5 Dec 2026). */
+  /** Her first reply to a fan who wrote: words only, no photo (owner, 5 Dec 2026). */
   /**
    * Incomers review, 5 Dec 2026: fans who asked bluntly in their first or second message got a $9-18 lock within a minute and none bought
    * (loping-bowling-585, protective-goalscorer-742, happiest-diagonal-786). Owner: first connect and engage. No paid photo while he has
@@ -748,7 +749,7 @@ export class JobTools {
     if (!text) return refuse("Refused: no links, no mention of AI, and at most 600 characters. Rewrite it without those.");
 
     // Owner, 27 Nov 2026: money is never turned away and a fan who is writing is never sent away.
-    // Owner, 5 Dec 2026: her first three replies to him are words only, so nothing here pushes a photo into them.
+    // Owner, 5 Dec 2026: her first reply to him is words only, so nothing here pushes a photo into it.
     const firstReply = await this.#firstReply();
     const selling = !firstReply && !this.thanks && !this.noSale && !this.noOffers && !this.research;
     if (selling) {
