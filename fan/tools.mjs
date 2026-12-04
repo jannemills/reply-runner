@@ -1020,7 +1020,7 @@ export class JobTools {
       // before this change); a set with some photos sent is "started" and is continued on the next send.
       .map((f, i) => {
         // Owner, 28 Nov 2026: a "ppv" photo never goes out free, whatever other folder holds it too.
-        const uuids = media[i].filter((u) => !pool.ppvIds.has(u));
+        const uuids = media[i].filter((u) => !pool.ppvIds.has(u) && !pool.setIds?.has(u)); // owner, 5 Dec 2026: nor a photo of a paid "ppv N" set
         const sent = uuids.filter((u) => ever?.has(u)).length;
         return { ...f, uuids, started: sent > 0, used: usedNames.has(f.name.trim().toLowerCase()) || (uuids.length > 0 && sent >= uuids.length) };
       })
