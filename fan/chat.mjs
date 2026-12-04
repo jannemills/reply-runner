@@ -31,10 +31,21 @@ export function cameBackAt(newestFirst, now = Date.now()) {
 }
 
 /**
- * True when she (bot or by hand) has never answered him personally in these messages: this is her first reply to him.
+ * How many replies she (bot or by hand) has given him in these messages: each run of her personal messages counts once.
  * Owner, 5 Dec 2026: a new fan who asked "how's your day going?" got only a free photo a minute later; that reads like a bot.
+ * The first photo may come in her fourth reply at the earliest ("the photo might come even after 3rd-4th reply").
  */
-export const neverAnswered = (newestFirst, fanUuid) => !newestFirst.some((m) => !isAutomatedOrBroadcast(m) && m.sender?.uuid !== fanUuid);
+export function herReplies(newestFirst, fanUuid) {
+  let count = 0;
+  let inRun = false;
+  for (const m of newestFirst) {
+    if (isAutomatedOrBroadcast(m)) continue;
+    const hers = m.sender?.uuid !== fanUuid;
+    if (hers && !inRun) count += 1;
+    inRun = hers;
+  }
+  return count;
+}
 
 /** True when the newest personal message came from the fan. */
 export const needsReply = (newestFirst, fanUuid) => newestPersonal(newestFirst)?.sender.uuid === fanUuid;
