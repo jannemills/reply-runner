@@ -3,7 +3,7 @@
 // Never print the job, the chat or Claude's output: this log is public.
 import { createApi } from "./fan/api.mjs";
 import { FALLBACK, runAgent, runFilter } from "./fan/claude.mjs";
-import { answeredSince, cameBackAt, freePhotoSince, herLastTypedAt, formatChat, isHandedOver, justJoined, lowSignalKind, needsReply, newCreatorMessages, newFanMessages, newestPersonal, reactedTo, researchNeedsReply, splitNotes, stillNewest, unansweredRuns, quietStarter } from "./fan/chat.mjs";
+import { answeredSince, cameBackAt, freePhotoSince, herLastTypedAt, formatChat, isHandedOver, justJoined, lowSignalKind, needsReply, newCreatorMessages, newFanMessages, newestPersonal, reactedTo, researchNeedsReply, splitNotes, stillNewest, unansweredRuns, quietStarter, isIcebreaker } from "./fan/chat.mjs";
 import { classifyPhoto, fanPhotoMessages } from "./fan/vision.mjs";
 import { startToolServer } from "./fan/mcp.mjs";
 import { JobTools, RESEARCH_TOOLS, TOOLS } from "./fan/tools.mjs";
@@ -157,7 +157,8 @@ if (jobRes.status === 404) {
     // He subscribed again and nothing personal has followed (owner, 28 Nov 2026): what she wrote before that does not count.
     const backAt = job.reengage ? cameBackAt(messages) : 0;
     // An opener (new joiner or re-subscriber) goes only into a chat with no personal message from either side since he joined or came back.
-    const openerTaken = !!job.opener && messages.some((m) => !String(m.type ?? "").startsWith("AUTOMATED") && m.type !== "BROADCAST" && (Date.parse(m.sentAt) || 0) > backAt);
+    // Incomers review, 5 Dec 2026: touches 2 and 3 to a silent joiner follow her own earlier touch, so only a message from him takes them.
+    const openerTaken = !!job.opener && messages.some((m) => !String(m.type ?? "").startsWith("AUTOMATED") && m.type !== "BROADCAST" && (Date.parse(m.sentAt) || 0) > backAt && (!(job.touch > 1) || m.sender.uuid === fanUuid));
     const reengage =
       !wrote && !thanks && !reaction && !engaged && !!job.reengage && !!newest && newest.sender.uuid !== fanUuid && !openerTaken &&
       quietNeededHours > 0 && quietMs >= quietNeededHours * 3600_000;
@@ -169,7 +170,8 @@ if (jobRes.status === 404) {
     } // someone answered him by hand
     // Chat review, 14 Nov 2026: at most two unanswered messages in a row from her before he writes again (a check-in the owner asked for still goes).
     const ownerAsked = !!job.reengage && job.reengage.quietHours < 0.1;
-    if ((followUp || reengage) && !ownerAsked && !(reengage && backAt) && unansweredRuns(messages, fanUuid) >= (reengage && quietMs >= 2 * 86_400_000 ? MAX_UNANSWERED_WINBACK : MAX_UNANSWERED_RUNS))
+    // 5 Dec 2026: a silent joiner's three touches are the one planned exception to the two-in-a-row limit (touch 3 is her third line).
+    if ((followUp || reengage) && !ownerAsked && !(reengage && backAt) && unansweredRuns(messages, fanUuid) >= (reengage && (quietMs >= 2 * 86_400_000 || job.touch > 1) ? MAX_UNANSWERED_WINBACK : MAX_UNANSWERED_RUNS))
       return void (console.log("nothing sent: she already has unanswered messages in a row"), await post("", { done: true, skipped: "answered" }));
 
     if (reengage || (!!engaged && !hasWritten)) {
@@ -189,9 +191,13 @@ if (jobRes.status === 404) {
     verdictP.catch(() => {}); // awaited below; no unhandled rejection if we return early
     const plain = wrote && !followUp && !thanks && !reaction && !engaged && !reengage && !comment;
     const lowSignal = plain ? lowSignalKind(newFanMessages(messages, fanUuid)) : null;
+    // Incomers review, 5 Dec 2026: his one and only message is Fanvue's icebreaker button; the prompt must not answer it literally.
+    const hisAll = messages.filter((m) => m.sender.uuid === fanUuid);
+    const icebreaker = plain && hisAll.length === 1 && isIcebreaker(hisAll[0].text);
     const promptBody = {
       followUp,
-      ...(lowSignal ? { lowSignal } : {}),
+      ...(lowSignal && !icebreaker ? { lowSignal } : {}),
+      ...(icebreaker ? { icebreaker: true } : {}),
       ...(thanks ? { thanks } : {}),
       ...(reaction ? { reaction } : {}),
       ...(engaged ? { engaged } : {}),
@@ -240,7 +246,8 @@ if (jobRes.status === 404) {
       fanUuid,
       newestUuid: newestPersonal(messages)?.uuid,
       followUp: followUp || reengage || (!!engaged && !hasWritten), // no photos in these...
-      freeHook: ((reengage || !!engaged) && !hasWritten) || (reengage && !!backAt) || quietFollowUp, // ...except one free photo or selfie as the hook for a fan who never wrote, just came back (owner, 28 Nov 2026) or wrote once or twice and went quiet (fv-17 check)
+      // 5 Dec 2026: a silent joiner's touches 1 and 2 are text only (0 of 43 photo openers were answered); the photo is touch 3.
+      freeHook: ((reengage || !!engaged) && !hasWritten && !(job.touch >= 1 && job.touch < 3)) || (reengage && !!backAt) || quietFollowUp, // ...except one free photo or selfie as the hook for a fan who never wrote, just came back (owner, 28 Nov 2026) or wrote once or twice and went quiet (fv-17 check)
       thanks,
       tipGift: thanks && !job.tip?.purchase, // a tip, not a purchase: the thank-you may carry free photos (owner, 19 Nov 2026; free stock only since 28 Nov)
       noSale: !!job.noSale,

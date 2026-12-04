@@ -1,7 +1,7 @@
 // Reading and writing a chat: how a conversation looks to Claude, what may be sent, and the bot's notes in Fanvue.
 import { createHash } from "node:crypto";
 
-const isAutomatedOrBroadcast = (m) => m.type === "BROADCAST" || m.type.startsWith("AUTOMATED");
+export const isAutomatedOrBroadcast = (m) => m.type === "BROADCAST" || m.type.startsWith("AUTOMATED");
 
 /** The newest message that a person wrote. Automations and mass messages don't count as answers. */
 export const newestPersonal = (newestFirst) => newestFirst.find((m) => !isAutomatedOrBroadcast(m));
@@ -179,6 +179,16 @@ export function lowSignalKind(text) {
   if (words.length <= 2 && t.length <= 30 && !/https?:|www\./i.test(t)) return "greeting";
   return GREETING.test(t) ? "greeting" : null;
 }
+
+/**
+ * Incomers review, 5 Dec 2026: 28 of 121 first lines were Fanvue's pre-written icebreaker, a button the fan taps ("Okay I caved, you're just
+ * too good not to subscribe to. How's your day going?", "Your content made my day! Felt like it was time to actually reach out. How are you?",
+ * "Hey, just subscribed — would love to chat and get to know you better! How's your day going?" and their translations). The replier
+ * answered them literally ("my day is slow, coffee") and 28 fans never wrote again. The runner tells the Worker so the prompt treats it as a tap.
+ */
+const ICEBREAKER =
+  /(too good not to subscribe|zu gut, um dich nicht zu abonnieren|demasiado (bueno|incre[ií]ble) (como )?para no suscribirme|troppo (bello|brava|bella) per non abbonarmi|dayanamay[ıi]p abone oldum|content (really )?(made|brightened) my day|contenido me alegr[oó] el d[ií]a|i[çc]eri[ğg]in g[üu]n[üu]m[üu] ayd[ıi]nlatt[ıi]|just subscribed\s*[—-]+\s*would love to chat|mi sono appena abbonat|je viens de m'abonner|acabo de suscribirme|gerade abonniert)/iu;
+export const isIcebreaker = (text) => ICEBREAKER.test(String(text ?? ""));
 
 // 27 Nov 2026: a bare "ai" with no end boundary refused every Romanian or Italian line with "ai" or a word starting with it.
 export const mentionsAi = (text) =>

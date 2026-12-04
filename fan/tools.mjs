@@ -24,6 +24,7 @@ import { replacementDue, withReplacement, ignoreLiftDue,
   withUsedMomentSet,
   withPaymentHold,
   herReplies,
+  isAutomatedOrBroadcast,
 } from "./chat.mjs";
 import { withTypo } from "./typo.mjs";
 import { MAX_VOICE_WORDS, speak, spokenText, voiceName, wordCount } from "./voice.mjs";
@@ -286,6 +287,10 @@ const refuse = (text) => ({ text, isError: true });
 // Owner, 5 Dec 2026: "we immediately replied with photo after one minute, we are spamming, we look like a bot".
 // Later the same night: "the photo might come even after 3rd-4th reply". No photo in her first three replies to him.
 const WORDS_ONLY_REPLIES = 3;
+const EARLY_PAID =
+  "Not sent: he has written two messages or fewer and has had no free photo from you yet. A lock this early reads like a vending machine and " +
+  "nobody bought one. Connect first: answer him in your own words only, with one piece of you and something easy for him to answer (your first " +
+  "three replies are words only anyway). The free teaser comes from your fourth reply, the priced one on his next ask or reaction after it, small for a first unlock.";
 const FIRST_REPLY_NO_PHOTO =
   `Not sent: you have answered him fewer than ${WORDS_ONLY_REPLIES} times. A photo this early reads like a bot. Answer what he wrote with send_reply, ` +
   "in your own words, like a person texting back; no photo, no price. Photos come later, once you two are talking.";
@@ -615,6 +620,23 @@ export class JobTools {
   }
 
   /** Her first three replies to a fan who wrote: words only, no photo (owner, 5 Dec 2026). */
+  /**
+   * Incomers review, 5 Dec 2026: fans who asked bluntly in their first or second message got a $9-18 lock within a minute and none bought
+   * (loping-bowling-585, protective-goalscorer-742, happiest-diagonal-786). Owner: first connect and engage. No paid photo while he has
+   * written two messages or fewer and no free photo of hers has gone out: the free teaser comes first, the price on his next ask.
+   */
+  async #tooEarlyForPaid() {
+    if (this.vip || this.thanks || this.research) return false;
+    this.earlyPaidKnown ??= this.readChat(SALES_HISTORY_MESSAGES)
+      .then((chat) => {
+        const his = chat.filter((m) => m.sender?.uuid === this.fanUuid).length;
+        const herFree = chat.some((m) => m.sender?.uuid !== this.fanUuid && !isAutomatedOrBroadcast(m) && m.hasMedia && !m.pricing);
+        return his <= 2 && !herFree;
+      })
+      .catch(() => false);
+    return this.earlyPaidKnown;
+  }
+
   async #firstReply() {
     if (this.followUp || this.freeHook || this.thanks || this.research) return false;
     this.firstReplyKnown ??= this.readChat(SALES_HISTORY_MESSAGES).then((chat) => herReplies(chat, this.fanUuid) < WORDS_ONLY_REPLIES).catch(() => false);
@@ -920,7 +942,7 @@ export class JobTools {
       const used = await this.lines.check(hashes).catch(() => false);
       if (used) {
         this.crossFanRefusals += 1;
-        return refuse("Not sent: this line, word for word, already went to another fan in the last two days, and fans compare. Say it fresh for him, in your own words and about what he just said, and call send_reply again.");
+        return refuse("Not sent: this line, word for word, already went to another fan in the last week, and fans compare. Say it fresh for him, in your own words and about what he just said, and call send_reply again.");
       }
     }
 
@@ -1366,6 +1388,7 @@ export class JobTools {
     if (this.noSale && kind === "paid") return refuse("He is sold nothing after a refund or chargeback: no paid photo. Stop here.");
     if (this.noOffers && kind === "paid") return refuse("He asked you not to sell to him: no paid photo. Stop here.");
     if (this.thanks && kind === "paid") return refuse("No paid photo in a thank-you for his tip: the next offer waits until he flirts again. Stop here.");
+    if (kind === "paid" && (await this.#tooEarlyForPaid())) return refuse(EARLY_PAID);
     const priceUsd = args.price_usd === undefined ? undefined : Number(args.price_usd);
     if (isHandedOver(await api.getNotes(fanUuid), this.now())) return refuse("This chat is with a person. Stop here.");
     const gate = await this.gate();
