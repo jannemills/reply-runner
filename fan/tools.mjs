@@ -9,7 +9,7 @@ import { replacementDue, withReplacement, ignoreLiftDue,
   mergeNotes,
   newFanMessages,
   newestPersonal,
-  paymentHold,
+  hadPaymentTrouble,
   buyerNudgeDue,
   withBuyerNudge,
   repeatedLine,
@@ -22,13 +22,13 @@ import { replacementDue, withReplacement, ignoreLiftDue,
   withReplyCount,
   withStopLine,
   withUsedMomentSet,
-  withPaymentHold,
+  withPaymentTrouble,
   herReplies,
   isAutomatedOrBroadcast,
 } from "./chat.mjs";
 import { withTypo } from "./typo.mjs";
 import { MAX_VOICE_WORDS, speak, spokenText, voiceName, wordCount } from "./voice.mjs";
-import { lockNag, LEVEL_WORDS, askCovered, cleanWants, poolShows, saysBusy, RETRY_AFTER_JOIN_DAYS, FREE_PER_DAY, VIP_FREE_PER_DAY, isSelfieFolder, packRefusal, buildPool, poolForFan, isFirstBuyer, freeTalkRun, sincePaidRun, lockedStall, stallDue, priceAnswers, poolItem, MAX_FREE_STREAK, VIP_MAX_FREE_STREAK, FREE_PER_HOUR, VIP_FREE_PER_HOUR, notBuyingRefusal, paidCandidates, photoRefusal, priceAnchorUsd, pickSet, pickPhoto, profileText,salesHistory, turnsAwayMoney, sendsHimAway, saysGoodbye, raisesPaying, saysCannotPay, cannotAffordAt } from "./sales.mjs";
+import { lockNag, LEVEL_WORDS, askCovered, cleanWants, poolShows, saysBusy, RETRY_AFTER_JOIN_DAYS, FREE_PER_DAY, VIP_FREE_PER_DAY, isSelfieFolder, packRefusal, buildPool, poolForFan, isFirstBuyer, freeTalkRun, sincePaidRun, lockedStall, stallDue, priceAnswers, poolItem, MAX_FREE_STREAK, VIP_MAX_FREE_STREAK, FREE_PER_HOUR, VIP_FREE_PER_HOUR, notBuyingRefusal, paidCandidates, photoRefusal, priceAnchorUsd, pickSet, pickPhoto, profileText,salesHistory, turnsAwayMoney, sendsHimAway, saysGoodbye, raisesPaying, saysCannotPay } from "./sales.mjs";
 
 const none = { type: "object", properties: {}, additionalProperties: false };
 
@@ -177,7 +177,7 @@ export const TOOLS = [
   {
     name: "payment_trouble",
     description:
-      "Call cannot_pay when he says he cannot pay right now (card declined or not activated, no money until payday, a wallet that fails). For 24 hours, or until he buys, no new paid offer goes to him and at most one free photo. Call works_again when he says his payment works now; then one small easy offer may follow.",
+      "Call cannot_pay when he says he cannot pay right now (card declined or not activated, no money until payday, a wallet that fails). It is only a record and blocks nothing. Call works_again when he says his payment works now.",
     inputSchema: {
       type: "object",
       properties: {
@@ -532,14 +532,9 @@ export class JobTools {
               ? ""
               : ` OUT OF PAID PHOTOS for him: he has had every paid photo. Follow "Out of paid photos" in your instructions: call ready_for_offer with reason "out of paid photos" now${freeLeft ? ", and if he asks for photos give him a free one with send_photo kind free" : ""}; never dodge his request and never say something is waiting for him.`);
         const notesText = await this.api.getNotes(this.fanUuid).catch(() => "");
-        const hold = paymentHold(notesText, this.now());
-        // Review, 25 Nov 2026: the hold ended at 15:41 but the model's own memory still said "no paid offers while cannot_pay holds", so a very
-        // hot fan got four free photos and no offer for hours. Say plainly when the hold is over.
-        const holdEnded = !hold && /^Payment hold:/m.test(String(notesText ?? ""));
-        const holdText = hold && !(history.lastBoughtAt && history.lastBoughtAt > hold.setAt)
-          ? `\nPayment hold: he said he cannot pay right now (until ${new Date(hold.until).toISOString().slice(0, 16)} UTC, or until he says it works or buys). No new paid offer. Once you have helped him with it, do not mention the card, paying, unlocking or the locked photo again unless he does: every further reminder reads as "always about money". Talk about him and stay warm.`
-          : holdEnded
-            ? "\nPayment hold: ENDED. Whatever your notes say about cannot_pay or \"no offers\", that is over: when he is hot, make one small, easy paid offer (or ask once, lightly, whether his payment works now) instead of more free photos. If he says again it still fails, call payment_trouble again."
+        // Owner, 5 Dec 2026: no payment pause. His note or your memory may still speak of one, so say plainly that there is none.
+        const holdText = hadPaymentTrouble(notesText)
+          ? "\nHe had payment trouble before. There is no pause on offers: anything in your notes saying cannot_pay, or no offers until some time, is over. Help with the card if he asks; when the moment fits, offer something small and easy."
           : "";
         // Review, 28 Nov 2026: "what did you send me?" and "are they nude?" got "surprise" and "no spoilers"; the sale was lost or it
         // disappointed him. What his locked offers and the stock really show, so the answer can be true.
@@ -588,10 +583,10 @@ export class JobTools {
       case "payment_trouble": {
         const notes = await this.api.getNotes(this.fanUuid);
         const cannot = args.state === "cannot_pay";
-        await this.api.putNotes(this.fanUuid, withPaymentHold(notes, cannot ? String(args.reason ?? "cannot pay right now") : null, this.now()));
+        await this.api.putNotes(this.fanUuid, withPaymentTrouble(notes, cannot ? String(args.reason ?? "cannot pay right now") : null, this.now()));
         return ok(cannot
-          ? "Noted. No new paid offer to him for now and at most one free photo. Help him with the one concrete step that fits, in this reply only; after that do not bring up the card, paying or unlocking again unless he does. Stay warm, and when he says it works, call payment_trouble with works_again."
-          : "Noted. His payment works again: one small, easy offer may go out now.");
+          ? "Noted. No pause: help him with the one concrete step that fits, in this reply only; after that do not bring up the card, paying or unlocking again unless he does. A smaller, easy offer may go out when the moment fits."
+          : "Noted. His payment works again.");
       }
       case "mark_english":
         await this.api.addToList(this.usaListUuid, [this.fanUuid]);
@@ -604,7 +599,7 @@ export class JobTools {
         const history = salesHistory(await this.readChat(SALES_HISTORY_MESSAGES), this.fanUuid, this.now(), this.rules);
         const insights = await this.api.getFanInsights(this.fanUuid).catch(() => null);
         const notesNow = await this.api.getNotes(this.fanUuid).catch(() => "");
-        const why = notBuyingRefusal(insights, history, this.now(), this.rules, { vip: this.vip, noSale: this.noSale || this.noOffers, followUp: this.followUp, payTrouble: /^Payment hold:/m.test(String(notesNow ?? "")) });
+        const why = notBuyingRefusal(insights, history, this.now(), this.rules, { vip: this.vip, noSale: this.noSale || this.noOffers, followUp: this.followUp, payTrouble: hadPaymentTrouble(notesNow) });
         if (why) return refuse(why);
         // Taken off "ignore" for one more try in the last days (he subscribed again): not straight back on it.
         if (!ignoreLiftDue(notesNow, this.now(), RETRY_AFTER_JOIN_DAYS * 24 * 3600_000))
@@ -762,7 +757,7 @@ export class JobTools {
     const selling = !firstReply && !this.thanks && !this.noSale && !this.noOffers && !this.research;
     if (selling) {
       const his = newFanMessages(latest, fanUuid);
-      const held = saysCannotPay(his) || Boolean(paymentHold(await api.getNotes(fanUuid).catch(() => null), this.now()));
+      const held = saysCannotPay(his); // he is saying it right now: this reply does not push a lock
       if (!held && turnsAwayMoney(text))
         return refuse(
           "Not sent: never tell him he does not need to pay, spend, subscribe or unlock. Say yes warmly and give him the paid step: send_ppv_pack or send_photo kind paid with your yes as its caption, then at most one short line.",
@@ -808,7 +803,6 @@ export class JobTools {
       if (stallDue(stall)) {
         const notesNow = await api.getNotes(fanUuid).catch(() => null);
         const history = await this.#history(chat);
-        history.paymentHold = paymentHold(notesNow, this.now());
         history.stallStep = true; // the stall single skips the 20-minute unbought gap (2-h review, 28 Nov 2026)
         const smaller = Math.floor(stall.priceUsd) - 1;
         const allowed = smaller >= this.rules.minPriceUsd && !photoRefusal("paid", history, this.now(), smaller, this.rules, false);
@@ -861,7 +855,6 @@ export class JobTools {
       if (chat && notesNow != null && sincePaidRun(chat, fanUuid) >= limit && buyerNudgeDue(notesNow, this.now()) && !saysBusy(his) && !saysGoodbye(his)) {
         const insights = await api.getFanInsights(fanUuid).catch(() => null);
         const history = await this.#history(chat);
-        history.paymentHold = paymentHold(notesNow, this.now());
         history.priceAnchorUsd = priceAnchorUsd(insights);
         const spentBefore = (insights?.spending?.total?.netTotal ?? 0) > 0 || history.bought > 0;
         if (!photoRefusal("pack", history, this.now(), this.rules.minPriceUsd, this.rules, false)) {
@@ -1175,7 +1168,6 @@ export class JobTools {
     if (this.thanks && !this.tipGift) return "No free photo after a purchase (owner, 3 Dec 2026). Stop here.";
     if (this.thanks) return null;
     const history = await this.#history(messages);
-    history.paymentHold = paymentHold(await this.api.getNotes(this.fanUuid).catch(() => null), this.now());
     history.freeStreakLimit = this.vip ? VIP_MAX_FREE_STREAK : MAX_FREE_STREAK;
     const insights = await this.api.getFanInsights(this.fanUuid).catch(() => null);
     return photoRefusal("free", history, this.now(), 0, this.rules, isFirstBuyer(insights, history, this.vip));
@@ -1349,7 +1341,6 @@ export class JobTools {
       return refuse("The chat changed. Send nothing more. Stop here.");
     }
     const history = await this.#history(messages);
-    history.paymentHold = paymentHold(await api.getNotes(fanUuid), this.now());
     const firstBuyer = isFirstBuyer(await api.getFanInsights(fanUuid).catch(() => null), history, this.vip);
     // Same waiting time as a single paid photo (no open-offer limit since 19 Nov 2026); never a pack as his first offer.
     const refusal = photoRefusal("pack", history, this.now(), rules.minPriceUsd, rules, firstBuyer) ?? packRefusal(history, priceUsd, null, this.now()) ?? (ready ? this.#paidHold(messages, history, text, priceUsd) ?? this.#cheapHold(history, priceUsd) : null);
@@ -1443,7 +1434,6 @@ export class JobTools {
     const history = await this.#history(messages);
     if (this.thanks) history.freeStreak = history.freeLastHour = 0; // the thank-you photo for a tip always goes
     history.tipThanks = this.thanks && this.tipGift; // owner, 3 Dec 2026: no free photo after a purchase, only after a tip
-    history.paymentHold = this.thanks ? null : paymentHold(await api.getNotes(fanUuid), this.now()); // a tip or purchase means he can pay
     history.freeStreakLimit = this.vip ? VIP_MAX_FREE_STREAK : MAX_FREE_STREAK;
     const insights = await api.getFanInsights(fanUuid).catch(() => null);
     history.priceAnchorUsd = priceAnchorUsd(insights);
@@ -1530,10 +1520,6 @@ export class JobTools {
     if (discountClaim(text) && !(history.lastOfferUsd != null && priceUsd < history.lastOfferUsd))
       return `Not sent: the caption promises a discount, but $${priceUsd} is not lower than his last offer${history.lastOfferUsd != null ? ` ($${history.lastOfferUsd})` : ""}. A discount he cannot see costs trust. Price it lower than that, or drop the discount words, and call it again.`;
     const his = newFanMessages(messages, this.fanUuid);
-    // 12 h review, 5 Dec 2026 (locks at the wrong moment, none bought):
-    // he said he cannot afford it in the last day and has not bought or raised paying since: no lock, whatever the model thinks.
-    if (!this.vip && cannotAffordAt(messages, this.fanUuid, this.now(), history.lastBoughtAt ?? 0))
-      return "Not sent: in the last day he told you he cannot afford it, and nothing since says otherwise. Call payment_trouble with cannot_pay, and stay warm in words; no lock until he brings up paying or buying himself.";
     // A brand-new fan (his first message under 10 minutes ago) gets a real exchange first, even when he is hot, unless he asks for it.
     const firstHis = Math.min(...messages.filter((m) => m.sender?.uuid === this.fanUuid).map((m) => Date.parse(m.sentAt) || Infinity));
     if (!this.vip && !history.payIntent && !history.photoAsk && messages.length < SALES_HISTORY_MESSAGES && this.now() - firstHis < NEW_FAN_LOCK_WAIT_MS)

@@ -100,23 +100,6 @@ const CANNOT_PAY = /\b(nemam|ne mogu|necu|ne placam|skupo|preskupo|can'?t|cannot
 export const raisesPaying = (fanText) => RAISES_PAYING.test(flat(fanText)) && !CANNOT_PAY.test(flat(fanText));
 export const saysCannotPay = (fanText) => CANNOT_PAY.test(flat(fanText));
 
-// 12 h review, 5 Dec 2026: a fan said "I can't afford it" twice and still got a third lock; the model never called payment_trouble.
-const CANNOT_AFFORD = /\b((can'?t|cannot|can not|couldn'?t) afford|no money|don'?t have (the |any )?money|i'?m broke|too expensive|nemam (para|novca|novaca|pare|kintu)|nemam ni dinara|preskupo|kein geld|zu teuer|nu am bani|prea scump|no tengo dinero|non ho soldi)\b/;
-const AFFORD_MEMORY_MS = 24 * 3600_000;
-/** When he last said he cannot afford it (ms), if within a day and nothing since says otherwise (a buy, raising paying himself); else 0. */
-export function cannotAffordAt(messages, fanUuid, now, lastBoughtAt = 0) {
-  let saidAt = 0;
-  for (const m of messages) {
-    if (m.sender?.uuid !== fanUuid) continue;
-    const t = Date.parse(m.sentAt) || 0;
-    if (now - t > AFFORD_MEMORY_MS) continue;
-    if (CANNOT_AFFORD.test(flat(String(m.text ?? "")))) saidAt = Math.max(saidAt, t);
-  }
-  if (!saidAt || (lastBoughtAt && lastBoughtAt > saidAt)) return 0;
-  const raisedSince = messages.some((m) => m.sender?.uuid === fanUuid && (Date.parse(m.sentAt) || 0) > saidAt && raisesPaying(String(m.text ?? "")));
-  return raisedSince ? 0 : saidAt;
-}
-
 const isAiRefurbished = (m) => /ai image/i.test(m.name ?? "");
 
 const describe = (m) => String(m?.description ?? m?.tags?.description ?? "").toLowerCase();
@@ -419,12 +402,6 @@ export function priceAnchorUsd(insights) {
 
 /** Why this photo may not go out now, or null when it may. */
 export function photoRefusal(kind, h, now, priceUsd, rules, firstBuyer = false) {
-  // Review, 24 Nov 2026 (12 hours): offers kept going to fans who had said they could not pay. A purchase after the hold ends it.
-  const hold = h.paymentHold && !(h.lastBoughtAt && h.lastBoughtAt > h.paymentHold.setAt) ? h.paymentHold : null;
-  if (hold && kind !== "free")
-    return "He told you he cannot pay right now, so no new paid offer. If you have already helped him with it once, say nothing more about the card, paying, unlocking or the locked photo unless he brings it up: talk about him and keep it warm. When he says it works again, call payment_trouble with works_again, then make one small easy offer.";
-  if (hold && kind === "free" && h.lastFreeAt && h.lastFreeAt > hold.setAt)
-    return "He told you he cannot pay right now and already got a free photo since then. No more photos for now: keep the chat warm in words.";
   // Owner, 10 Nov 2026: a fan who never paid gets a few free photos, then a small first unlock instead of more free ones.
   // Owner, 17 Nov 2026: no fixed price or format for the first unlock any more; the model decides it per fan (small and easy).
   if (firstBuyer && kind === "free" && rules.freeBeforeFirstBuy != null && h.freePhotos >= rules.freeBeforeFirstBuy)

@@ -378,26 +378,15 @@ export function withUsedMomentSet(notes, name) {
   return withOwn(notes, lines.join("\n"));
 }
 
-// Review of 24 Nov 2026 (12 hours): four fans said their card failed, it was not activated or they had no money until tomorrow, and
-// they still got new paid offers and up to five free photos in 50 minutes; 4 of the 11 unbought offers went to them. The model calls
-// payment_trouble when he says he cannot pay right now; until he says it works again, buys, or PAY_HOLD_MS passes, no new paid offer
-// and at most one free photo go to him. Kept in your part of his note, with no payment data.
-const PAY_HOLD_LINE = "Payment hold:";
-export const PAY_HOLD_MS = 24 * 3600_000;
+// Owner, 5 Dec 2026 ("remove completely this 24-hour pause we shouldn't have it"): payment trouble blocks nothing. It is only recorded,
+// so that such a fan is not put on "ignore" as someone who refused. No payment data. Older "Payment hold:" lines are replaced.
+const PAY_TROUBLE_LINE = /^Payment (trouble|hold):/;
+export const hadPaymentTrouble = (notes) => splitNotes(notes).own.split("\n").some((l) => PAY_TROUBLE_LINE.test(l));
 
-/** The active payment hold: { setAt, until } in ms, or null. */
-export function paymentHold(notes, now = Date.now()) {
-  const line = splitNotes(notes).own.split("\n").find((l) => l.startsWith(PAY_HOLD_LINE));
-  if (!line) return null;
-  const setAt = Number(/\[t=(\d+)\]/.exec(line)?.[1]);
-  const until = Number(/\[until=(\d+)\]/.exec(line)?.[1]);
-  return setAt && until && now < until ? { setAt, until } : null;
-}
-
-/** The note with a new payment hold (reason in a few words, never payment data), or with the hold removed when reason is null. */
-export function withPaymentHold(notes, reason, nowMs = Date.now()) {
-  const lines = splitNotes(notes).own.split("\n").filter((l) => l && !l.startsWith(PAY_HOLD_LINE));
-  if (reason != null) lines.push(`${PAY_HOLD_LINE} ${String(reason).replace(/[\n[\]]/g, " ").slice(0, 60)} [t=${nowMs}] [until=${nowMs + PAY_HOLD_MS}]`);
+/** The note with his payment trouble recorded (a few words), or with it removed when reason is null. */
+export function withPaymentTrouble(notes, reason, nowMs = Date.now()) {
+  const lines = splitNotes(notes).own.split("\n").filter((l) => l && !PAY_TROUBLE_LINE.test(l));
+  if (reason != null) lines.push(`Payment trouble: ${String(reason).replace(/[\n[\]]/g, " ").slice(0, 60)} [t=${nowMs}]`);
   return withOwn(notes, lines.join("\n"));
 }
 
