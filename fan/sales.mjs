@@ -282,7 +282,20 @@ export function pickSet(pool, h, nude, random, wants = []) {
   }
   const chosen = options[Math.floor(random() * options.length)];
   const preview = chosen.set.preview && !h.seen.has(chosen.set.preview.uuid) ? chosen.set.preview.uuid : null;
-  return { preview, photos: chosen.photos.map((p) => p.uuid), set: { label: chosen.set.label, folder: chosen.set.folder } };
+  return { preview, photos: inSetOrder(chosen.photos, random).map((p) => p.uuid), set: { label: chosen.set.label, folder: chosen.set.folder } };
+}
+
+/**
+ * Owner, 6 Dec 2026: in a set, a file named with a number says where it goes: "1" is the first locked photo after the preview, then
+ * "2" and so on. Photos without a number follow in any order; two with the same number, in any order between them.
+ */
+export function inSetOrder(photos, random) {
+  // Up to three digits, so camera names like "7277810_Image0" never count; "2 (1)" is a re-upload of "2".
+  const place = (p) => Number(/^(\d{1,3})(?:\s*\(\d+\))?$/.exec(String(p.name ?? "").trim())?.[1] ?? 1000);
+  return photos
+    .map((p) => ({ p, place: place(p), tie: random() }))
+    .sort((a, b) => a.place - b.place || a.tie - b.tie)
+    .map((x) => x.p);
 }
 
 /** A set folder is "ppv 3" or "ppv 3 (what it shows)" (29 Nov 2026): the text in brackets, "" without one, null for any other folder. */
