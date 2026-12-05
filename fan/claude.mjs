@@ -161,8 +161,8 @@ export async function runAgent(args) {
 }
 
 async function runAgentOnce({ model, system, prompt, toolNames, mcpUrl, mcpKey }) {
-  // Owner, 15 Nov 2026: Sonnet (fans who spent $0) runs at high effort, Opus and Fable (spenders, VIPs) at medium; the filter stays low.
-  const effort = /haiku/i.test(model) ? "low" : "medium"; // 17 Nov 2026 (token budget): Sonnet for $0 fans lowered from high to medium; greetings run on Haiku at low
+  // Owner, 6 Dec 2026: every reply model runs at high effort, greetings on Haiku included; the safety filter stays low.
+  const effort = "high";
   const result = await runClaude({
     model, system, prompt, effort,
     mcpServers: { chat: { type: "http", url: mcpUrl, headers: { "x-tool-key": mcpKey } } },
