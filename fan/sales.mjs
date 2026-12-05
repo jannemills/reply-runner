@@ -195,7 +195,7 @@ export function poolForFan(pool, fanUuid) {
   const from = PHOTO_FROM_BY_FAN[fanUuid];
   if (!pool || !from) return pool;
   const keep = (list) => (list ?? []).filter((p) => p.createdAt >= from);
-  return { ...pool, free: keep(pool.free), ppv: keep(pool.ppv), preview: keep(pool.preview), vipExtra: [], sets: (pool.sets ?? []).map((s) => ({ ...s, photos: keep(s.photos) })) };
+  return { ...pool, free: keep(pool.free), ppv: keep(pool.ppv), vipExtra: [], sets: (pool.sets ?? []).map((s) => ({ ...s, photos: keep(s.photos) })) };
 }
 
 /** Media of every vault folder named "free <something>" (owner, 24 Nov 2026), newest folder first. Never throws. */
@@ -207,12 +207,11 @@ export async function freshFolderMedia(api) {
 
 /** The photos the sell phase may use: ready images in the vault folders "free" and "ppv", minus the "AI Images" folder. */
 export async function buildPool(api) {
-  const [free, ppv, preview, ai, posted, scheduled] = await Promise.all([
+  const [free, ppv, ai, posted, scheduled] = await Promise.all([
     api.listFolderMedia("free"),
     api.listFolderMedia("ppv"),
-    // Owner may delete or rename optional folders (6 Nov 2026: "AI Images" and "preview" were gone and a 404 there
+    // Owner may delete or rename optional folders (6 Nov 2026: optional folders were gone and a 404 there
     // broke the whole pool, so no fan got any photo for hours). Only "free" and "ppv" are required.
-    api.listFolderMedia("preview").catch(() => []),
     api.listFolderMedia("AI Images").catch(() => []),
     api.listPostedMedia(),
     api.listScheduledMassMedia(),
@@ -243,7 +242,7 @@ export async function buildPool(api) {
     })
     .filter((s) => s.photos.length);
   // Owner, 3 Dec 2026: no top-up from the warm-up folders any more (VIP_EXTRA_FOLDERS); "ppv" singles and the sets are all that is sold.
-  return { free: [...fresh, ...freeFrom(free).filter((p) => !freshIds.has(p.uuid))], ppv: ppvPool, preview: freeFrom(preview), vipExtra: [], ppvIds, sets, setIds };
+  return { free: [...fresh, ...freeFrom(free).filter((p) => !freshIds.has(p.uuid))], ppv: ppvPool, vipExtra: [], ppvIds, sets, setIds };
 }
 
 /** The plain selfie folder(s), spelling of the owner's folder included. */
@@ -392,7 +391,7 @@ export function salesHistory(messages, fanUuid, now, rules) {
 const JOINED = /^AUTOMATED_(NEW_(FOLLOWER|SUBSCRIBER|FREE_TRIAL)|RE_?SUBSCRIBED)/;
 
 /** Every photo list of the pool, the set photos and set previews included. */
-export const poolLists = (pool) => [pool?.ppv ?? [], pool?.free ?? [], pool?.preview ?? [], pool?.vipExtra ?? [], ...(pool?.sets ?? []).flatMap((s) => [s.photos, s.preview ? [s.preview] : []])];
+export const poolLists = (pool) => [pool?.ppv ?? [], pool?.free ?? [], pool?.vipExtra ?? [], ...(pool?.sets ?? []).flatMap((s) => [s.photos, s.preview ? [s.preview] : []])];
 
 /** A pool photo by its id, from any list of the pool. */
 export function poolItem(pool, uuid) {
