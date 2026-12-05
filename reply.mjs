@@ -28,6 +28,7 @@ const MAX_UNANSWERED_PLAIN_WINBACK = 2;
 // re-subscribe. An opener first waits this long and is dropped if an automation or anything else reached him meanwhile or lately.
 const OPENER_SETTLE_MS = Number(process.env.OPENER_SETTLE_MS ?? 75_000);
 const AUTOMATION_QUIET_MS = 10 * 60_000;
+const SILENT_FAN_TOUCHES = 3;       // owner, 6 Dec 2026: her personal messages to a fan who has never written, then nothing until he writes
 const MAX_UNANSWERED_RUNS = 2;      // no follow-up or check-in once she already wrote this many times without an answer
 
 const jobUrl = `${WORKER_URL}/job/${JOB_ID}`;
@@ -171,6 +172,11 @@ if (jobRes.status === 404) {
       console.log(job.reengage ? "nothing sent: quiet time not reached or his message is newest" : "nothing sent: already answered");
       return void (await post("", { done: true, skipped: "answered" }));
     } // someone answered him by hand
+    // Owner, 6 Dec 2026 (3-day review: 79 silent fans got about 119 messages, "ok new try", "okay last try"): a fan who has never
+    // written gets her three touches since he joined or came back, and then nothing until he writes. A like or comment still gets its nudge.
+    const herPersonal = messages.filter((m) => m.sender.uuid !== fanUuid && !String(m.type ?? "").startsWith("AUTOMATED") && m.type !== "BROADCAST" && (Date.parse(m.sentAt) || 0) > backAt).length;
+    if (reengage && !hasWritten && herPersonal >= SILENT_FAN_TOUCHES)
+      return void (console.log("nothing sent: he never wrote and already has her three touches"), await post("", { done: true, skipped: "answered" }));
     // Chat review, 14 Nov 2026: at most two unanswered messages in a row from her before he writes again (a check-in the owner asked for still goes).
     const ownerAsked = !!job.reengage && job.reengage.quietHours < 0.1;
     // 5 Dec 2026: a silent joiner's three touches are the one planned exception to the two-in-a-row limit (touch 3 is her third line).
