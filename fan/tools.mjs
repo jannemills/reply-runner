@@ -28,7 +28,7 @@ import { replacementDue, withReplacement, ignoreLiftDue,
 } from "./chat.mjs";
 import { withTypo } from "./typo.mjs";
 import { MAX_VOICE_WORDS, speak, spokenText, voiceName, wordCount } from "./voice.mjs";
-import { LEVEL_WORDS, askCovered, cleanWants, poolShows, saysBusy, RETRY_AFTER_JOIN_DAYS, FREE_PER_DAY, VIP_FREE_PER_DAY, isSelfieFolder, packRefusal, buildPool, poolForFan, isFirstBuyer, freeTalkRun, sincePaidRun, lockedStall, stallDue, priceAnswers, poolItem, MAX_FREE_STREAK, VIP_MAX_FREE_STREAK, FREE_PER_HOUR, VIP_FREE_PER_HOUR, notBuyingRefusal, paidCandidates, photoRefusal, priceAnchorUsd, pickSet, pickPhoto, profileText,salesHistory, turnsAwayMoney, sendsHimAway, saysGoodbye, raisesPaying, saysCannotPay, cannotAffordAt } from "./sales.mjs";
+import { lockNag, LEVEL_WORDS, askCovered, cleanWants, poolShows, saysBusy, RETRY_AFTER_JOIN_DAYS, FREE_PER_DAY, VIP_FREE_PER_DAY, isSelfieFolder, packRefusal, buildPool, poolForFan, isFirstBuyer, freeTalkRun, sincePaidRun, lockedStall, stallDue, priceAnswers, poolItem, MAX_FREE_STREAK, VIP_MAX_FREE_STREAK, FREE_PER_HOUR, VIP_FREE_PER_HOUR, notBuyingRefusal, paidCandidates, photoRefusal, priceAnchorUsd, pickSet, pickPhoto, profileText,salesHistory, turnsAwayMoney, sendsHimAway, saysGoodbye, raisesPaying, saysCannotPay, cannotAffordAt } from "./sales.mjs";
 
 const none = { type: "object", properties: {}, additionalProperties: false };
 
@@ -319,7 +319,7 @@ export const stockLine = (text) =>
  * to many fans in the same half hour; none was answered.
  */
 export const templateNudge = (text) =>
-  /\bcouch (person|guy|potato|type)\b|\bnight owl\b|\bearly bird\b|\bcoffee or wine\b|\bwine or coffee\b|\bgym,? beach\b|\bbeach or netflix\b|\btell me one thing\b|\bwhat keeps you (up|busy|awake)\b|\blegs are (dead|tired|done)\b|\bfeet are (dead|done)\b|\bchicken and rice\b|\bjust got (back|in) from\b|\btwo words only\b|\bpick one\b|\bthis or that\b/iu.test(String(text ?? ""));
+  /\bcouch (person|guy|potato|type)\b|\bnight owl\b|\bearly bird\b|\bcoffee or wine\b|\bwine or coffee\b|\bgym,? beach\b|\bbeach or netflix\b|\btell me one thing\b|\bwhat keeps you (up|busy|awake)\b|\blegs are (dead|tired|done)\b|\bfeet are (dead|done)\b|\bchicken and rice\b|\bjust got (back|in) from\b|\btwo words only\b|\bpick one\b|\bthis or that\b|\bdeciding between\b|\bwhich (one )?would you (pick|choose)\b|\b(run|beach) or (the )?(run|beach|coffee)\b|\bcoffee person\b|\bwhat(?:'|’)?s your (mon|tues|wednes|thurs|fri|satur|sun)day looking like\b|\bwhat do you do on (mon|tues|wednes|thurs|fri|satur|sun)days\b/iu.test(String(text ?? ""));
 
 /**
  * Review, 26 Nov 2026: a caption claimed a vault photo was made just for him ("vec jesam... bas za tebe, ovaj put sprijeda").
@@ -547,7 +547,7 @@ export class JobTools {
         const when = (ms) => new Date(ms).toISOString().slice(5, 16).replace("T", " ");
         const shown = (o) => [...new Set(o.uuids.map((u) => shows.get(u)).filter(Boolean))].slice(0, 2).join(" / ");
         const openText = history.open.length
-          ? `\nLocked offers he has not opened (newest first): ${history.open.map((o) => `$${o.usd}${o.count > 1 ? ` pack of ${o.count}` : ""}, ${when(o.at)} UTC${shown(o) ? ` (${shown(o)})` : ""}`).join("; ")}. If he asks what one is, tell him this truthfully in your own soft words: never "surprise", never more than it shows. Point at a locked one at most once after sending it; after that only he brings it up.`
+          ? `\nLocked offers he has not opened (newest first): ${history.open.map((o) => `$${o.usd}${o.count > 1 ? ` pack of ${o.count}` : ""}, ${when(o.at)} UTC${shown(o) ? ` (${shown(o)})` : ""}`).join("; ")}. If he asks what one is, tell him this truthfully in your own soft words: never "surprise", never more than it shows. Mention a locked one only when he brings it up.`
           : "";
         const paidLeftList = pool ? paidCandidates(pool, history, this.vip || history.bought > 0) : [];
         const byLevel = [0, 1, 2, 3].map((l) => paidLeftList.filter((p) => p.level === l).length);
@@ -889,6 +889,15 @@ export class JobTools {
         "Not sent: he bought from you in the last hours and your last two lines to him were questions. A third reads like an interview " +
           "(22 Nov 2026: the top spender wrote \"Repetitive questions and behavior...\" and stopped opening the chat). Make this line a reaction, a tease or a short piece of your story with no question, and call send_reply again.",
       );
+    }
+
+    // 5 Dec 2026: no unasked reminder of a locked photo. Refused twice at most, so he is never left unanswered.
+    if (!this.paidSent && !this.thanks && !this.research && (this.lockNagRefusals ??= 0) < 2) {
+      const chat = await this.readChat(SALES_HISTORY_MESSAGES).catch(() => null);
+      if (chat && lockNag(chat, fanUuid, text, this.now())) {
+        this.lockNagRefusals += 1;
+        return refuse("Not sent: your line reminds him of a locked photo and he did not bring it up. Reminders never sold; they read as \"always about money\". Answer what he just said and leave the locked one, unlocking and paying out of it completely, then call send_reply again.");
+      }
     }
 
     // 12 h review, 5 Dec 2026: a follow-up or win-back built on a stock question or an invented moment is refused once.

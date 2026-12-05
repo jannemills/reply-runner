@@ -443,7 +443,7 @@ export function photoRefusal(kind, h, now, priceUsd, rules, firstBuyer = false) 
   // photo may get one next to the locked offer (owner, 26 Nov: two free, then paid); the 30-minute wait is for fans who already had free ones.
   const neverHadFree = firstBuyer && (h.freePhotos ?? 0) === 0;
   if (kind === "free" && !h.thanks && !neverHadFree && (h.unboughtRun ?? 0) >= 1 && h.lastPaidAt && now - h.lastPaidAt < FREE_AFTER_UNBOUGHT_MINUTES * 60_000)
-    return `Your paid offer from ${Math.max(1, Math.round((now - h.lastPaidAt) / 60_000))} min ago is still locked. No free photo now: a free one next to it teaches him to wait. Answer what he said in words; mention the locked one at most once, and never again after you already pointed him to it.`;
+    return `Your paid offer from ${Math.max(1, Math.round((now - h.lastPaidAt) / 60_000))} min ago is still locked. No free photo now: a free one next to it teaches him to wait. Answer what he said in words and mention the locked one only if he brings it up.`;
   if (kind === "free" && !h.thanks && (h.freeLastDay ?? 0) >= (h.freeDayLimit ?? FREE_PER_DAY))
     return `He has had ${h.freeLastDay} free photos in the last 24 hours. No more free ones today: free photos after every ask teach him to wait instead of unlocking. If he is warm, the next photo is a priced one that answers what he asked for; otherwise answer in words.`;
   if (kind === "free" && !h.tipThanks && h.lastBoughtAt && now - h.lastBoughtAt < POST_BUY_FREE_HOURS * 3600_000 && !(h.lastPaidAt > h.lastBoughtAt))
@@ -625,6 +625,25 @@ export const STALL_MAX_HOURS = 6;
 export const STALL_MIN_FAN = 2;
 export const STALL_MIN_HER = 2;
 export const STALL_MAX_HER = 6; // after this many word-only answers the check stops, so a quiet chat is never refused forever (was 4; 2-h review 28 Nov: the 20-min gap blocked the step until the window had passed)
+
+// Engagement check, 5 Dec 2026: a fan was pointed at his locked photo twice in nine minutes, and another who wrote that he had nobody
+// for the weekend got "I've been waiting for you in that locked one" 47 s later. She speaks of a locked photo only when he does.
+const NAMES_LOCK = /(?<!\p{L})(locked|unlock\p{L}*|(za|ot)klju[cč]\p{L}*|desbloque\p{L}*|bloquead[ao]s?|(ent|ge)sperr\p{L}*|freischalt\p{L}*|freigeschalt\p{L}*|bloccat\p{L}*|sblocc\p{L}*|deblochea\p{L}*|blocat\p{L}*|the one (that(?:'|’)?s )?(still )?waiting)(?!\p{L})/iu;
+const ASKS_ABOUT_LOCK = /(?<!\p{L})(lock\p{L}*|unlock\p{L}*|(za|ot)klju[cč]\p{L}*|pay\p{L}*|card|price|how much|plat\p{L}*|kartic\p{L}*|ko[sš]ta|cij?ena|desbloque\p{L}*|pag\p{L}*|precio|tarjeta|bezahl\p{L}*|zahl\p{L}*|karte|freischalt\p{L}*|sblocc\p{L}*|carta|what did you send|what(?:'|’)?s in (it|that)|what (can|will) i see|[sš]ta si (mi )?(poslala|slala))(?!\p{L})/iu;
+const SAME_REPLY_MS = 2 * 60_000; // her own lines from this reply do not end his turn
+
+/** True when this line speaks of a locked photo that is waiting, and nothing he wrote in his last turn is about it or about paying. */
+export function lockNag(messagesNewestFirst, fanUuid, text, now) {
+  if (!NAMES_LOCK.test(String(text ?? "").normalize("NFC"))) return false;
+  if (!messagesNewestFirst.some((m) => m.sender.uuid !== fanUuid && m.pricing && !m.purchasedAt)) return false;
+  const his = [];
+  for (const m of messagesNewestFirst) {
+    if (m.sender.uuid === fanUuid) his.push(m.text ?? "");
+    else if (his.length) break;
+    else if (m.type === "SINGLE_RECIPIENT" && now - (Date.parse(m.sentAt) || 0) > SAME_REPLY_MS) break;
+  }
+  return !ASKS_ABOUT_LOCK.test(his.join("\n").normalize("NFC"));
+}
 
 /**
  * Her newest one-to-one photo message is a paid offer he has not bought, and since then only words passed: how many messages he wrote
