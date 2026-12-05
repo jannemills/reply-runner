@@ -400,6 +400,13 @@ export function priceAnchorUsd(insights) {
   return Math.round(Math.max(avg("tip"), avg("message")));
 }
 
+// Owner, 5 Dec 2026 ("we should be smart to know whether we should stop it"): the waits after unbought offers are no longer fixed
+// timers. The first call is held with the facts and the question; if the model, having judged, calls again in the same reply
+// (h.judged), the offer goes out. Only UNBOUGHT_HARD_STOP unbought offers in a row still stop it until he asks to pay.
+export const JUDGE_FIRST = "Judge first, should you stop offering?";
+const JUDGE_HOW =
+  " Offer again only if his own words now show he wants it: he asks for a photo or for something else, gets hot, brings up money or paying, or clearly moved past the locked one. Stop if he ignored it and cooled, said money is short, is sad, busy or leaving, or only chats politely: then use send_reply and answer him. If he does want it, call the photo tool again and it goes out: a different, easier offer that answers what he just said, never the same one.";
+
 /** Why this photo may not go out now, or null when it may. */
 export function photoRefusal(kind, h, now, priceUsd, rules, firstBuyer = false) {
   // Owner, 10 Nov 2026: a fan who never paid gets a few free photos, then a small first unlock instead of more free ones.
@@ -444,15 +451,17 @@ export function photoRefusal(kind, h, now, priceUsd, rules, firstBuyer = false) 
   const live1 = !isPack && (h.unboughtRun ?? 0) === 1 && Boolean(h.lastFanAt) && now - h.lastFanAt < LIVE_FAN_MINUTES * 60_000;
   const vipWriting = Boolean(h.vip) && live1;
   const stallStep = Boolean(h.stallStep) && live1;
-  if (inGap && !vipWriting && !stallStep)
-    return `Your last paid offer went out ${Math.max(1, Math.round((now - h.lastPaidAt) / 60_000))} min ago and he has not bought it. No second paid offer within ${UNBOUGHT_GAP_MINUTES} minutes: let him look at it. Answer him in words and mention the locked one only if he brings it up.`;
+  if (inGap && !vipWriting && !stallStep && !h.judged)
+    return `${JUDGE_FIRST} Your last paid offer went out ${Math.max(1, Math.round((now - h.lastPaidAt) / 60_000))} min ago and he has not bought it.${JUDGE_HOW}`;
   const run = h.unboughtRun ?? 0;
   const paused = !h.payIntent && run >= MAX_UNBOUGHT_PAID_RUN && h.lastPaidAt && now - h.lastPaidAt < UNBOUGHT_PAUSE_HOURS * 3600_000;
   const live = Boolean(h.lastFanAt) && now - h.lastFanAt < LIVE_FAN_MINUTES * 60_000;
-  if (paused && !live)
-    return `He has ${h.unboughtRun} paid offers in a row that he has not bought. No new paid offer for now: talk with him, or give a free photo or an "in the moment" set, and mention the locked one only if he brings it up. When the pause ends, change the format (a pack with a free preview instead of a single, or a smaller price), not more of the same.`;
+  if (paused && !live && !h.judged)
+    return `${JUDGE_FIRST} He has ${h.unboughtRun} paid offers in a row that he has not bought.${JUDGE_HOW}`;
   // Review, 28 Nov 2026: chatting fans got 6 and 8 unopened locks in a row. Writing earns one more; then the pause holds for him too.
-  if (paused && live && (run >= UNBOUGHT_HARD_STOP || (run >= MAX_UNBOUGHT_LIVE_RUN && !h.photoAsk)))
+  if (paused && live && !h.judged && run < UNBOUGHT_HARD_STOP && run >= MAX_UNBOUGHT_LIVE_RUN && !h.photoAsk)
+    return `${JUDGE_FIRST} He is chatting, but your last ${run} paid offers are all still locked.${JUDGE_HOW}`;
+  if (paused && live && run >= UNBOUGHT_HARD_STOP)
     return `He is chatting, but your last ${run} paid offers are all still locked. One more lock on top does not sell; it never has. No new paid offer now. Find out why instead: tell him truthfully what the locked ones show (read_fan_profile lists them), ask what exactly he would like to see, and if he seems unsure how unlocking or paying works, help with that one step. A new offer may go out when he asks to pay or the pause ends.`;
   // Review, 26 Nov 2026 (superior-flamingo-529): 7 unbought singles at $5-7 in four hours, and he said twice the photos only showed her back.
   // After MAX_UNBOUGHT_PAID_RUN unbought offers of one kind, the next one must be the other kind.

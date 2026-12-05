@@ -28,7 +28,7 @@ import { replacementDue, withReplacement, ignoreLiftDue,
 } from "./chat.mjs";
 import { withTypo } from "./typo.mjs";
 import { MAX_VOICE_WORDS, speak, spokenText, voiceName, wordCount } from "./voice.mjs";
-import { lockNag, LEVEL_WORDS, askCovered, cleanWants, poolShows, saysBusy, RETRY_AFTER_JOIN_DAYS, FREE_PER_DAY, VIP_FREE_PER_DAY, isSelfieFolder, packRefusal, buildPool, poolForFan, isFirstBuyer, freeTalkRun, sincePaidRun, lockedStall, stallDue, priceAnswers, poolItem, MAX_FREE_STREAK, VIP_MAX_FREE_STREAK, FREE_PER_HOUR, VIP_FREE_PER_HOUR, notBuyingRefusal, paidCandidates, photoRefusal, priceAnchorUsd, pickSet, pickPhoto, profileText,salesHistory, turnsAwayMoney, sendsHimAway, saysGoodbye, raisesPaying, saysCannotPay } from "./sales.mjs";
+import { JUDGE_FIRST, lockNag, LEVEL_WORDS, askCovered, cleanWants, poolShows, saysBusy, RETRY_AFTER_JOIN_DAYS, FREE_PER_DAY, VIP_FREE_PER_DAY, isSelfieFolder, packRefusal, buildPool, poolForFan, isFirstBuyer, freeTalkRun, sincePaidRun, lockedStall, stallDue, priceAnswers, poolItem, MAX_FREE_STREAK, VIP_MAX_FREE_STREAK, FREE_PER_HOUR, VIP_FREE_PER_HOUR, notBuyingRefusal, paidCandidates, photoRefusal, priceAnchorUsd, pickSet, pickPhoto, profileText,salesHistory, turnsAwayMoney, sendsHimAway, saysGoodbye, raisesPaying, saysCannotPay } from "./sales.mjs";
 
 const none = { type: "object", properties: {}, additionalProperties: false };
 
@@ -1343,7 +1343,8 @@ export class JobTools {
     const history = await this.#history(messages);
     const firstBuyer = isFirstBuyer(await api.getFanInsights(fanUuid).catch(() => null), history, this.vip);
     // Same waiting time as a single paid photo (no open-offer limit since 19 Nov 2026); never a pack as his first offer.
-    const refusal = photoRefusal("pack", history, this.now(), rules.minPriceUsd, rules, firstBuyer) ?? packRefusal(history, priceUsd, null, this.now()) ?? (ready ? this.#paidHold(messages, history, text, priceUsd) ?? this.#cheapHold(history, priceUsd) : null);
+    history.judged = this.judged;
+    const refusal = this.#judge(photoRefusal("pack", history, this.now(), rules.minPriceUsd, rules, firstBuyer)) ?? packRefusal(history, priceUsd, null, this.now()) ?? (ready ? this.#paidHold(messages, history, text, priceUsd) ?? this.#cheapHold(history, priceUsd) : null);
     if (refusal) return refuse(refusal);
     const pool = await this.#getPool();
     if (ready) return this.#sendPicked(ready, text, priceUsd, pool);
@@ -1395,6 +1396,12 @@ export class JobTools {
     return ok(`Set of ${count} paid photo${count > 1 ? "s" : ""}${pack.preview ? " with its free preview" : ", all locked (no preview)"} sent at $${priceUsd}.${scene}${shows ? ` The locked photos show: ${shows}. If he asks what is in the pack, tell him that truthfully in your own soft words, and never promise a photo that is not in it.` : ""}${closest}`);
   }
 
+  /** A "judge first" hold is given once per reply; the next call is the model's decision. */
+  #judge(refusal) {
+    if (refusal?.startsWith(JUDGE_FIRST)) this.judged = true;
+    return refusal;
+  }
+
   async #sendPhoto(args) {
     const { api, fanUuid, rules } = this;
     const kind = args.kind === "paid" ? "paid" : "free";
@@ -1442,7 +1449,8 @@ export class JobTools {
     // Owner, 29 Nov 2026: a paid photo is picked first and priced after; the call with the price sends the photo it was shown.
     const want = JSON.stringify({ nude: args.nude === true, wants });
     const ready = kind === "paid" && this.picked?.kind === "photo" && this.picked.want === want && !history.seen.has(this.picked.uuid) ? this.picked : null;
-    const refusal = photoRefusal(kind, history, this.now(), kind === "paid" && !ready ? rules.minPriceUsd : priceUsd, rules, firstBuyer);
+    history.judged = this.judged;
+    const refusal = this.#judge(photoRefusal(kind, history, this.now(), kind === "paid" && !ready ? rules.minPriceUsd : priceUsd, rules, firstBuyer));
     if (refusal) return refuse(refusal);
     if (ready) {
       const held = this.#paidHold(messages, history, text, priceUsd) ?? this.#cheapHold(history, priceUsd);
