@@ -397,6 +397,25 @@ export function postBuyInterview(messages, fanUuid, now, text) {
 export const asksForPhoto = (text) =>
   /(show me|send me|let me see|wanna see|want to see|see (more|your|all)|your (body|face|lips|ass|boobs|tits|pics?|photos?)|whole body|pics?\b|photos?\b|phots|picture|nudes?|selfie|gift for it|slik|sli[cč]ic|сличиц|fotk|posalji|pošalji|pokazi|pokaži|da te vidim|vidim te|da (ih |je )?vidim (te|tvoj|tvoje|tvoju|oci|oči|sise|guz|samo)|obecala si|obećala si|golisav|golu|голу|обећала си|tvoje telo|telo tvoje|слик|пошаљи|покажи|да те видим|да видим)/iu.test(text ?? "");
 
+// 3-h review, 5 Dec 2026: locks went out as the answer to plain talk (a PC build, his charity work, a request to change channel).
+// Signs that his recent lines carry flirting or heat; with none of them the priced step is judged once more before it goes.
+export const WARM =
+  /(sex|sexy|sexi|seksi|hot\b|horny|naked|nude|kiss|lick|boobs|tits|ass\b|pussy|cock|dick|cum\b|wet\b|bed\b|body|beautiful|gorgeous|pretty|cute|stunning|sweet|babe|baby|darling|princess|love you|i love|miss you|want you|need you|wish i|touch|lep[ao]|lijep|prelep|zgodn|slatk|ljub|poljub|volim|gotivim|želim te|zelim te|hoću te|hocu te|nedostaj|napaljen|uzbu|drka|pick|guz|sis[eau]|kurac|kita|jeb|krevet|gol[aeu]?\b|mazim|maz|guapa|bonita|preciosa|hermosa|me gustas|te quiero|cari[ñn]o|besos?|amor|reina|nena|schön|süß|bella|❤|😍|🔥|😘|💋|🥰|😈|🍑|💦|🤤)/iu;
+const CONTACT_ASK =
+  /(other (channel|app|platform)|another (channel|app|platform)|whats ?app|telegram|snap(chat)?|insta(gram)?|your (number|phone|email)|talk (somewhere|outside|elsewhere|through)|drug[ai] (kanal|aplikacij)|broj telefona|tvoj broj|viber)/iu;
+const BIRTHDAY = /(birthday|b-?day|cumplea[ñn]os|\bcumple\b|ro[đd]j?endan|рођендан|geburtstag|compleanno|anniversaire)/iu;
+/** True when his text asks her something, also without a "?" at the very end, or asks to move to another channel. */
+export const asksHer = (text) => isQuestion(text) || CONTACT_ASK.test(String(text ?? ""));
+/** His last `n` text lines, newest first, skipping automated and broadcast messages. */
+export function hisRecentLines(newestFirst, fanUuid, n = 5) {
+  return newestFirst.filter((m) => m.sender?.uuid === fanUuid && !isAutomatedOrBroadcast(m) && m.text).slice(0, n).map((m) => m.text);
+}
+/** A caption with no real words: emoji, punctuation or at most two short words. */
+export const bareCaption = (text) => {
+  const words = String(text ?? "").match(/\p{L}+/gu) ?? [];
+  return words.length <= 2;
+};
+
 export class JobTools {
   replied = false;
   acted = false; // the model tried to send something, handed him over or ended the chat
@@ -998,6 +1017,7 @@ export class JobTools {
       const bytes = await this.speakFn(spoken);
       const mediaUuid = await this.api.uploadAudio(voiceName(bytes), "voice.mp3", bytes);
       await this.api.sendVoice(this.fanUuid, mediaUuid);
+      this.wordsSent = true;
     } catch (err) {
       console.error(`voice failed${err?.status ? `: ${err.status}` : ""}`); // fixed text, never the line
       return false;
@@ -1011,6 +1031,7 @@ export class JobTools {
   /** Sends one message and marks the job replied. The newest message anchors the follow-up; if this read fails there is simply none. */
   async #sendPart(text) {
     await this.api.sendText(this.fanUuid, withTypo(text));
+    this.wordsSent = true; // 3-h review, 5 Dec 2026: a photo answering his question needs words in the same reply
     const newest = (await this.api.fetchMessages(this.fanUuid).catch(() => []))[0];
     this.sentUuid = newest && newest.sender.uuid !== this.fanUuid ? newest.uuid : undefined;
     this.replied = true;
@@ -1430,6 +1451,14 @@ export class JobTools {
       this.wroteAgain = true;
       return refuse("The chat changed. Send nothing more. Stop here.");
     }
+    // 3-h review, 5 Dec 2026: "What are you doing right now" got only a coffee photo captioned "☕". A question gets words first.
+    if (!this.bareNudged && !this.wordsSent && !this.thanks && bareCaption(text)) {
+      const his = newFanMessages(messages, fanUuid);
+      if (his && asksHer(his) && !asksForPhoto(his)) {
+        this.bareNudged = true;
+        return refuse("Not sent: he asked you something and this photo would be your whole answer, with almost no words. That reads like a bot. Answer him in your own words with send_reply first; then, if the photo still fits, call send_photo again.");
+      }
+    }
     // Chat review, 24 Nov 2026: "ovu sam ti sacuvala za sad" went out as a text and then again as the photo's caption.
     if (!this.captionNudged) {
       const again = repeatedLine(text, messages.filter((m) => m.sender.uuid !== fanUuid));
@@ -1533,13 +1562,33 @@ export class JobTools {
     if (!this.vip && !history.payIntent && !history.photoAsk && messages.length < SALES_HISTORY_MESSAGES && this.now() - firstHis < NEW_FAN_LOCK_WAIT_MS)
       return "Not sent: he started writing to you only minutes ago. A lock now reads like a vending machine. Talk with him first: answer him, give him a piece of you, flirt back; a free photo may come when it fits. The priced one comes after a real exchange or when he asks.";
     // He asked her something (not for a photo or a price): the lock is not the answer. Refused once.
-    if (!this.questionNudged && !history.payIntent && !history.photoAsk && /\?\s*$/.test(his.trim())) {
+    if (!this.questionNudged && !history.payIntent && !history.photoAsk && asksHer(his)) {
       this.questionNudged = true;
-      return "Not sent: his last message is a question to you, and a lock is not an answer. Answer his question in words now. If the mood is hot after that, call this again and it goes out with your answer.";
+      return "Not sent: his last message asks you something (a question, or to talk somewhere else), and a lock is not an answer. Answer him in words now with send_reply (another channel: say kindly that you only chat here). If the mood is hot after that, call this again and it goes out with your answer.";
     }
     if (!this.busyNudged && !history.payIntent && !history.photoAsk && (saysBusy(his) || saysGoodbye(his))) {
       this.busyNudged = true;
       return "Not sent: he just said he is busy, at work or leaving. A lock sent now sits unopened (it did every time). Answer him warmly in words now, and make the offer when he is back and writing. If he did ask for the photo himself, call it again and it goes out.";
+    }
+    const recent = hisRecentLines(messages, this.fanUuid, 6);
+    const askedOrPaying = history.payIntent || history.photoAsk;
+    // 3-h review, 5 Dec 2026: "para el cumpleañero" went out as a $10 lock on his birthday and stayed locked.
+    if (!this.birthdayNudged && !this.vip && recent.some((t) => BIRTHDAY.test(t)) && !askedOrPaying) {
+      this.birthdayNudged = true;
+      return "Not sent: he told you it is his birthday. A lock as a birthday wish reads like a bill. Give him a free photo as your gift (send_photo kind free) with a warm wish; the priced one can come later in the chat when he flirts. If he asked to buy, call this again and it goes out.";
+    }
+    // 3-h review, 5 Dec 2026: locks went out in the middle of talk about his PC build and his charity work, captions unrelated, none bought.
+    const boughtLately = history.lastBoughtAt && this.now() - history.lastBoughtAt < 30 * 60_000;
+    // Only real topic talk counts (lines of four words or more); short "ok"/"haha" lines say nothing about the mood.
+    const topicLines = recent.filter((t) => (t.match(/\p{L}+/gu) ?? []).length >= 4);
+    if (!this.topicNudged && !askedOrPaying && !boughtLately && topicLines.length >= 2 && !recent.some((t) => WARM.test(t))) {
+      this.topicNudged = true;
+      return "Not sent: his last messages are about something else (work, a hobby, his day) with no flirting, and a lock dropped into that topic sits unopened. Stay in his topic in words now and turn it warmer yourself (a tease, a compliment, a piece of you); the priced one comes when he flirts back or asks. Only if you judge the mood really is warm, call this again and it goes out, with a caption that fits what he just said.";
+    }
+    // 3-h review, 5 Dec 2026: hot spender, an unopened lock, then a second $3 lock on top; nothing bought.
+    if (!this.stackNudged && !askedOrPaying && (history.openPaid ?? 0) >= 1 && history.lastUnboughtUsd != null && priceUsd != null && priceUsd <= history.lastUnboughtUsd) {
+      this.stackNudged = true;
+      return `Not sent: an offer of $${history.lastUnboughtUsd} is still unopened in his chat, and another lock at the same or a lower price on top of it reads like a vending machine. Keep the heat going in words (do not name the locked one unless he does), or, if he is clearly hot, make one bolder offer that matches what he just said at a clearly higher price. If you judge this one is right, call it again and it goes out.`;
     }
     return null;
   }
