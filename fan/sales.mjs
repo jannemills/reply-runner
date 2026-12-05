@@ -90,7 +90,8 @@ const SENDS_AWAY = /\b(idi (na )?spava(j|nje|ti)|lezi da spavas|odi spavaj|spava
 /** Her line sends him away from the chat. */
 export const sendsHimAway = (line) => SENDS_AWAY.test(flat(line));
 
-const GOODBYE = /\b(laku noc|odoh|idem (sad|da|na|spavat)|spavam|spava mi se|bye|good ?night|gn|going to (bed|sleep)|gotta go|have to go|noapte buna|gute nacht|buona ?notte|vado a|buenas noches|me voy|na posao|radim sad|cujemo se|vidimo se)\b/;
+// 12 h review, 5 Dec 2026: "I'll let you go, beautiful... take care... sending you a big kiss" was not read as a goodbye and got a $3 lock.
+const GOODBYE = /\b(laku noc|odoh|idem (sad|da|na|spavat)|spavam|spava mi se|bye|good ?night|gn|going to (bed|sleep)|gotta go|have to go|(i'?ll|i will|let me) let you go|take care|talk (to you )?(later|soon|tomorrow)|see you (later|soon|tomorrow)|ttyl|(sending|send) you (a )?(big )?kiss|have a (good|nice|great|lovely) (day|night|evening|weekend)|noapte buna|gute nacht|buona ?notte|vado a|buenas noches|me voy|na posao|radim sad|cujemo se|vidimo se|cuvaj se|čuvaj se)\b/;
 export const saysGoodbye = (fanText) => GOODBYE.test(flat(fanText));
 
 const RAISES_PAYING = /\b(uplati\w*|uplacu\w*|platic\w*|platio bih|da platim|pretplat\w*|koliko (kosta|ce me|para|da platim)|cijena|cena|how much (is|for|do|does|would)|what('?s| is) the price|i('?ll| will) pay|can i pay|want to pay|if i (pay|subscribe)|tip you|send you (a )?(tip|money)|was kostet|ich (be)?zahle|quanto costa|quanto vuoi|cat costa|cuanto (cuesta|vale))\b/;
@@ -98,6 +99,23 @@ const CANNOT_PAY = /\b(nemam|ne mogu|necu|ne placam|skupo|preskupo|can'?t|cannot
 /** He brought up paying, a price, subscribing or tipping, and not to say he cannot or will not. */
 export const raisesPaying = (fanText) => RAISES_PAYING.test(flat(fanText)) && !CANNOT_PAY.test(flat(fanText));
 export const saysCannotPay = (fanText) => CANNOT_PAY.test(flat(fanText));
+
+// 12 h review, 5 Dec 2026: a fan said "I can't afford it" twice and still got a third lock; the model never called payment_trouble.
+const CANNOT_AFFORD = /\b((can'?t|cannot|can not|couldn'?t) afford|no money|don'?t have (the |any )?money|i'?m broke|too expensive|nemam (para|novca|novaca|pare|kintu)|nemam ni dinara|preskupo|kein geld|zu teuer|nu am bani|prea scump|no tengo dinero|non ho soldi)\b/;
+const AFFORD_MEMORY_MS = 24 * 3600_000;
+/** When he last said he cannot afford it (ms), if within a day and nothing since says otherwise (a buy, raising paying himself); else 0. */
+export function cannotAffordAt(messages, fanUuid, now, lastBoughtAt = 0) {
+  let saidAt = 0;
+  for (const m of messages) {
+    if (m.sender?.uuid !== fanUuid) continue;
+    const t = Date.parse(m.sentAt) || 0;
+    if (now - t > AFFORD_MEMORY_MS) continue;
+    if (CANNOT_AFFORD.test(flat(String(m.text ?? "")))) saidAt = Math.max(saidAt, t);
+  }
+  if (!saidAt || (lastBoughtAt && lastBoughtAt > saidAt)) return 0;
+  const raisedSince = messages.some((m) => m.sender?.uuid === fanUuid && (Date.parse(m.sentAt) || 0) > saidAt && raisesPaying(String(m.text ?? "")));
+  return raisedSince ? 0 : saidAt;
+}
 
 const isAiRefurbished = (m) => /ai image/i.test(m.name ?? "");
 

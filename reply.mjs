@@ -21,6 +21,9 @@ const OWNER_ACTIVE_NEW_FAN_MS = 60_000;
 const PRELOAD_MESSAGES = 20;
 const MAX_WINBACK = 3;
 const MAX_UNANSWERED_WINBACK = MAX_WINBACK; // owner, 22 Nov 2026: a win-back streak may reach 3 unanswered messages
+// 12 h review, 5 Dec 2026: win-backs to cold fans went unanswered and fans got 2-3 double texts. A win-back that is not a joiner touch
+// now goes only when at most one of her messages is waiting unanswered (one nudge after a silence, then quiet until he writes).
+const MAX_UNANSWERED_PLAIN_WINBACK = 2;
 // Review, 24 Nov 2026: her opener and Fanvue's re-subscribe automation ("vratio si se") went out 30 s apart: he came online to
 // re-subscribe. An opener first waits this long and is dropped if an automation or anything else reached him meanwhile or lately.
 const OPENER_SETTLE_MS = Number(process.env.OPENER_SETTLE_MS ?? 75_000);
@@ -171,7 +174,7 @@ if (jobRes.status === 404) {
     // Chat review, 14 Nov 2026: at most two unanswered messages in a row from her before he writes again (a check-in the owner asked for still goes).
     const ownerAsked = !!job.reengage && job.reengage.quietHours < 0.1;
     // 5 Dec 2026: a silent joiner's three touches are the one planned exception to the two-in-a-row limit (touch 3 is her third line).
-    if ((followUp || reengage) && !ownerAsked && !(reengage && backAt) && unansweredRuns(messages, fanUuid) >= (reengage && (quietMs >= 2 * 86_400_000 || job.touch > 1) ? MAX_UNANSWERED_WINBACK : MAX_UNANSWERED_RUNS))
+    if ((followUp || reengage) && !ownerAsked && !(reengage && backAt) && unansweredRuns(messages, fanUuid) >= (reengage && job.opener && job.touch > 1 ? MAX_UNANSWERED_WINBACK : reengage && quietMs >= 2 * 86_400_000 ? MAX_UNANSWERED_PLAIN_WINBACK : MAX_UNANSWERED_RUNS))
       return void (console.log("nothing sent: she already has unanswered messages in a row"), await post("", { done: true, skipped: "answered" }));
 
     if (reengage || (!!engaged && !hasWritten)) {

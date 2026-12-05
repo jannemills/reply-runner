@@ -28,7 +28,7 @@ import { replacementDue, withReplacement, ignoreLiftDue,
 } from "./chat.mjs";
 import { withTypo } from "./typo.mjs";
 import { MAX_VOICE_WORDS, speak, spokenText, voiceName, wordCount } from "./voice.mjs";
-import { LEVEL_WORDS, askCovered, cleanWants, poolShows, saysBusy, RETRY_AFTER_JOIN_DAYS, FREE_PER_DAY, VIP_FREE_PER_DAY, isSelfieFolder, packRefusal, buildPool, poolForFan, isFirstBuyer, freeTalkRun, sincePaidRun, lockedStall, stallDue, priceAnswers, poolItem, MAX_FREE_STREAK, VIP_MAX_FREE_STREAK, FREE_PER_HOUR, VIP_FREE_PER_HOUR, notBuyingRefusal, paidCandidates, photoRefusal, priceAnchorUsd, pickSet, pickPhoto, profileText,salesHistory, turnsAwayMoney, sendsHimAway, saysGoodbye, raisesPaying, saysCannotPay } from "./sales.mjs";
+import { LEVEL_WORDS, askCovered, cleanWants, poolShows, saysBusy, RETRY_AFTER_JOIN_DAYS, FREE_PER_DAY, VIP_FREE_PER_DAY, isSelfieFolder, packRefusal, buildPool, poolForFan, isFirstBuyer, freeTalkRun, sincePaidRun, lockedStall, stallDue, priceAnswers, poolItem, MAX_FREE_STREAK, VIP_MAX_FREE_STREAK, FREE_PER_HOUR, VIP_FREE_PER_HOUR, notBuyingRefusal, paidCandidates, photoRefusal, priceAnchorUsd, pickSet, pickPhoto, profileText,salesHistory, turnsAwayMoney, sendsHimAway, saysGoodbye, raisesPaying, saysCannotPay, cannotAffordAt } from "./sales.mjs";
 
 const none = { type: "object", properties: {}, additionalProperties: false };
 
@@ -288,6 +288,7 @@ const refuse = (text) => ({ text, isError: true });
 // Later: "the photo might come even after 3rd-4th reply", "but this should be smart". The code keeps only the floor (no photo in
 // her first reply); when the first photo fits after that, usually around her third or fourth reply, is the model's judgment.
 const WORDS_ONLY_REPLIES = 1;
+const NEW_FAN_LOCK_WAIT_MS = 10 * 60_000; // 12 h review, 5 Dec 2026: no lock in a brand-new fan's first 10 minutes unless he asks
 const EARLY_PAID =
   "Not sent: he has written two messages or fewer and has had no free photo from you yet. A lock this early reads like a vending machine and " +
   "nobody bought one. Connect first: answer him in your own words, with one piece of you and something easy for him to answer. " +
@@ -312,6 +313,13 @@ export const announcesPhoto = (text) => HANDS_OVER.test(String(text ?? "")) ||
 /** Review, 26 Nov 2026: stock lines that went word for word to 14+ fans in two days, none answered. */
 export const stockLine = (text) =>
   /\bno (pressure|rush)\b|\b(glad|like that|love that) you(?:'|’)?re here\b|\bglad you (wrote|popped in|came)\b|\bmade my (day|morning|afternoon|evening|night)\b|\bnema (pritiska|žurbe|zurbe)\b/iu.test(String(text ?? ""));
+
+/**
+ * 12 h review, 5 Dec 2026: win-backs to cold fans were stock this-or-that questions and made-up "just got back" moments, the same ones
+ * to many fans in the same half hour; none was answered.
+ */
+export const templateNudge = (text) =>
+  /\bcouch (person|guy|potato|type)\b|\bnight owl\b|\bearly bird\b|\bcoffee or wine\b|\bwine or coffee\b|\bgym,? beach\b|\bbeach or netflix\b|\btell me one thing\b|\bwhat keeps you (up|busy|awake)\b|\blegs are (dead|tired|done)\b|\bfeet are (dead|done)\b|\bchicken and rice\b|\bjust got (back|in) from\b|\btwo words only\b|\bpick one\b|\bthis or that\b/iu.test(String(text ?? ""));
 
 /**
  * Review, 26 Nov 2026: a caption claimed a vault photo was made just for him ("vec jesam... bas za tebe, ovaj put sprijeda").
@@ -881,6 +889,12 @@ export class JobTools {
         "Not sent: he bought from you in the last hours and your last two lines to him were questions. A third reads like an interview " +
           "(22 Nov 2026: the top spender wrote \"Repetitive questions and behavior...\" and stopped opening the chat). Make this line a reaction, a tease or a short piece of your story with no question, and call send_reply again.",
       );
+    }
+
+    // 12 h review, 5 Dec 2026: a follow-up or win-back built on a stock question or an invented moment is refused once.
+    if (this.followUp && !this.templateNudged && templateNudge(text)) {
+      this.templateNudged = true;
+      return refuse("Not sent: this reads like a template that many fans get (this-or-that questions, \"couch person\", \"night owl\", \"tell me one thing\", \"just got back from...\", \"legs are dead\"). Read the chat and pick up one real thing HE said or did (his work, his plans, a joke of his, a photo he sent); if there is nothing of his to build on, one short warm line about him with no question. Never invent an activity she is doing right now. Call send_reply again.");
     }
 
     // Review, 26 Nov 2026: "no pressure / no rush / glad you're here" is refused once; the second try goes out so he is never left unanswered.
@@ -1507,6 +1521,19 @@ export class JobTools {
     if (discountClaim(text) && !(history.lastOfferUsd != null && priceUsd < history.lastOfferUsd))
       return `Not sent: the caption promises a discount, but $${priceUsd} is not lower than his last offer${history.lastOfferUsd != null ? ` ($${history.lastOfferUsd})` : ""}. A discount he cannot see costs trust. Price it lower than that, or drop the discount words, and call it again.`;
     const his = newFanMessages(messages, this.fanUuid);
+    // 12 h review, 5 Dec 2026 (locks at the wrong moment, none bought):
+    // he said he cannot afford it in the last day and has not bought or raised paying since: no lock, whatever the model thinks.
+    if (!this.vip && cannotAffordAt(messages, this.fanUuid, this.now(), history.lastBoughtAt ?? 0))
+      return "Not sent: in the last day he told you he cannot afford it, and nothing since says otherwise. Call payment_trouble with cannot_pay, and stay warm in words; no lock until he brings up paying or buying himself.";
+    // A brand-new fan (his first message under 10 minutes ago) gets a real exchange first, even when he is hot, unless he asks for it.
+    const firstHis = Math.min(...messages.filter((m) => m.sender?.uuid === this.fanUuid).map((m) => Date.parse(m.sentAt) || Infinity));
+    if (!this.vip && !history.payIntent && !history.photoAsk && messages.length < SALES_HISTORY_MESSAGES && this.now() - firstHis < NEW_FAN_LOCK_WAIT_MS)
+      return "Not sent: he started writing to you only minutes ago. A lock now reads like a vending machine. Talk with him first: answer him, give him a piece of you, flirt back; a free photo may come when it fits. The priced one comes after a real exchange or when he asks.";
+    // He asked her something (not for a photo or a price): the lock is not the answer. Refused once.
+    if (!this.questionNudged && !history.payIntent && !history.photoAsk && /\?\s*$/.test(his.trim())) {
+      this.questionNudged = true;
+      return "Not sent: his last message is a question to you, and a lock is not an answer. Answer his question in words now. If the mood is hot after that, call this again and it goes out with your answer.";
+    }
     if (!this.busyNudged && !history.payIntent && !history.photoAsk && (saysBusy(his) || saysGoodbye(his))) {
       this.busyNudged = true;
       return "Not sent: he just said he is busy, at work or leaving. A lock sent now sits unopened (it did every time). Answer him warmly in words now, and make the offer when he is back and writing. If he did ask for the photo himself, call it again and it goes out.";
