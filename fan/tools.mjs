@@ -28,7 +28,7 @@ import { replacementDue, withReplacement, ignoreLiftDue,
 } from "./chat.mjs";
 import { withTypo } from "./typo.mjs";
 import { MAX_VOICE_WORDS, speak, spokenText, voiceName, wordCount } from "./voice.mjs";
-import { JUDGE_FIRST, lockNag, LEVEL_WORDS, askCovered, cleanWants, poolShows, saysBusy, RETRY_AFTER_JOIN_DAYS, FREE_PER_DAY, VIP_FREE_PER_DAY, isSelfieFolder, packRefusal, buildPool, poolForFan, isFirstBuyer, freeTalkRun, sincePaidRun, lockedStall, stallDue, priceAnswers, poolItem, MAX_FREE_STREAK, VIP_MAX_FREE_STREAK, FREE_PER_HOUR, VIP_FREE_PER_HOUR, notBuyingRefusal, paidCandidates, photoRefusal, priceAnchorUsd, pickSet, pickPhoto, profileText,salesHistory, turnsAwayMoney, sendsHimAway, saysGoodbye, raisesPaying, saysCannotPay, begsFreeUnlock, explainsUnlock, unlockExplanations } from "./sales.mjs";
+import { JUDGE_FIRST, lockNag, LEVEL_WORDS, askCovered, cleanWants, poolShows, saysBusy, RETRY_AFTER_JOIN_DAYS, FREE_PER_DAY, VIP_FREE_PER_DAY, isSelfieFolder, packRefusal, buildPool, poolForFan, isFirstBuyer, freeTalkRun, sincePaidRun, lockedStall, stallDue, priceAnswers, poolItem, MAX_FREE_STREAK, VIP_MAX_FREE_STREAK, FREE_PER_HOUR, VIP_FREE_PER_HOUR, notBuyingRefusal, paidCandidates, photoRefusal, priceAnchorUsd, pickSet, pickPhoto, profileText,salesHistory, turnsAwayMoney, sendsHimAway, saysGoodbye, raisesPaying, saysCannotPay, begsFreeUnlock, explainsUnlock, unlockExplanations, mentionsTip, tipInvites, hasTipped } from "./sales.mjs";
 
 const none = { type: "object", properties: {}, additionalProperties: false };
 
@@ -961,6 +961,16 @@ export class JobTools {
         "Not sent: he bought from you in the last hours and your last two lines to him were questions. A third reads like an interview " +
           "(22 Nov 2026: the top spender wrote \"Repetitive questions and behavior...\" and stopped opening the chat). Make this line a reaction, a tease or a short piece of your story with no question, and call send_reply again.",
       );
+    }
+
+    // Owner, 8 Dec 2026: each fan hears once that a tip always gets him a photo; a second time reads like asking for money.
+    // A fan who already tips may still get the tip line when he hesitates. Refused once.
+    if (!this.thanks && !this.research && !this.tipRepeatNudged && mentionsTip(text)) {
+      const chat = await this.readChat(SALES_HISTORY_MESSAGES).catch(() => null);
+      if (chat && tipInvites(chat, fanUuid) >= 1 && !hasTipped(chat, fanUuid)) {
+        this.tipRepeatNudged = true;
+        return refuse("Not sent: you already told him once that a tip gets him a photo. Never say it again or ask for a tip. Take the tip line out and call send_reply again.");
+      }
     }
 
     // Owner, 7 Dec 2026: "stop arguing with $0 fans who keep begging for a free unlock". He never paid, asks again to have a locked

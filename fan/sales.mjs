@@ -722,3 +722,16 @@ export function unlockExplanations(newestFirst, fanUuid, now) {
     (m) => m.sender?.uuid !== fanUuid && !m.pricing && !String(m.type ?? "").startsWith("AUTOMATED") && now - (Date.parse(m.sentAt) || 0) < 24 * 3600_000 && explainsUnlock(m.text),
   ).length;
 }
+
+/**
+ * Owner, 8 Dec 2026: tips were 8% of earnings against ~10-15% on OnlyFans. Every fan hears ONCE, in a calm warm moment, that a tip
+ * always gets him a photo from her; never again after that (a fan who already tips may still hear the tip line when he hesitates).
+ */
+const TIP_WORD = /(?<![\p{L}])(?:tip|tips|tipping|napojnic\p{L}*|bak[sš]i[sš]\p{L}*|trinkgeld\p{L}*|propina\p{L}*|mancia)(?![\p{L}])/iu;
+export const mentionsTip = (text) => TIP_WORD.test(String(text ?? ""));
+/** How many of her own lines in this chat already told him about tipping. */
+export function tipInvites(newestFirst, fanUuid) {
+  return newestFirst.filter((m) => m.sender?.uuid !== fanUuid && !m.pricing && !String(m.type ?? "").startsWith("AUTOMATED") && mentionsTip(m.text)).length;
+}
+/** He has sent a tip in this chat. */
+export const hasTipped = (newestFirst, fanUuid) => newestFirst.some((m) => m.sender?.uuid === fanUuid && m.type === "TIP");
