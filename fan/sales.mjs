@@ -203,6 +203,9 @@ export async function buildPool(api) {
   // Owner, 24 Nov 2026: a vault folder named "free <date>" (e.g. "free 23.11") holds new, fresh photos for free sends; they go out
   // before the older "free" folder (pickPhoto prefers `fresh`). Optional: a missing or unreadable folder changes nothing.
   const [freshMedia, selfies, setFolders] = await Promise.all([freshFolderMedia(api), selfieFolderMedia(api), ppvSetFolderMedia(api)]);
+  // Owner, 8 Dec 2026: Fanvue's automatic welcome sends "incomer_welcome" free to new fans, so it is never sold or sent again,
+  // whichever paid folder holds it.
+  for (const m of [...ppv, ...setFolders.flatMap((f) => f.media)]) if (isWelcomePhoto(m.name)) skip.add(m.uuid);
   // Owner, 3 Dec 2026: the "ppv N (...)" folders are paid sets, sent whole; their photos (and the folder's "preview" file) never go out free.
   const setIds = new Set(setFolders.flatMap((f) => f.media.map((m) => m.uuid)));
   // Owner, 28 Nov 2026 ("we should only send the ppv as ppv - never free"): a photo that sits in "ppv" never goes out free: not as a
@@ -230,6 +233,9 @@ export async function buildPool(api) {
 
 /** The plain selfie folder(s), spelling of the owner's folder included. */
 export const isSelfieFolder = (name) => /^(selfies?|selife)$/i.test(String(name ?? "").trim());
+
+/** Owner, 8 Dec 2026: the free welcome photo, by file name ("incomer_welcome", a re-upload "incomer_welcome (1)" too). */
+export const isWelcomePhoto = (name) => /^incomer_welcome(\s*\(\d+\))?$/i.test(String(name ?? "").trim());
 
 /** Owner, 3 Dec 2026: the file named exactly "preview" in a set folder is that set's free preview. */
 export const isSetPreview = (name) => /^preview$/i.test(String(name ?? "").trim());
