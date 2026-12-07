@@ -686,3 +686,39 @@ export function sincePaidRun(messagesNewestFirst, fanUuid) {
   }
   return n;
 }
+
+/**
+ * Owner, 7 Dec 2026 (sportive-garbanzo-458 bought a $15 single, a $42 set five minutes later stayed locked and nothing more came
+ * for 18 hours): "it's ok that we tried bigger price but we should have tried again". When her newest priced offer is unbought,
+ * cost more than his purchase just before it, and that purchase is under POST_BUY_RETRY_HOURS old, a follow-up or check-in may
+ * carry one easier paid single priced below the locked one. Returns { boughtUsd, lockedUsd } or null. Messages are newest first.
+ */
+export const POST_BUY_RETRY_HOURS = 24;
+export function postBuyRetry(newestFirst, fanUuid, now) {
+  const priced = newestFirst.filter((m) => m.sender?.uuid !== fanUuid && (m.pricing?.USD?.price ?? 0) > 0);
+  const locked = priced[0];
+  if (!locked || locked.purchasedAt) return null;
+  const lockedAt = Date.parse(locked.sentAt) || 0;
+  const buy = priced.find((m) => m.purchasedAt && (Date.parse(m.purchasedAt) || 0) <= lockedAt);
+  if (!buy) return null;
+  if (now - (Date.parse(buy.purchasedAt) || 0) > POST_BUY_RETRY_HOURS * 3600_000) return null;
+  const boughtUsd = buy.pricing.USD.price / 100;
+  const lockedUsd = locked.pricing.USD.price / 100;
+  return lockedUsd > boughtUsd ? { boughtUsd, lockedUsd } : null;
+}
+
+// Owner, 7 Dec 2026 ("stop arguing with $0 fans who keep begging for a free unlock"): collegial-moonflower-778 (never paid) asked about
+// fifteen times in nine hours for a locked photo to be opened for free and got "only you can unlock it" in six different wordings.
+const BEGS_FREE =
+  /(\bunlock\b.{0,20}\b(give|for me|please|pls|plz)|\b(give|send) me\b.{0,15}\bunlock|\byou unlock\b|\bopen it for me\b|for free|free (pic|photo|one)|\bno money\b|\bwithout pay|otklju[cč]aj|besplatn|pokloni mi|bez plaćanja|bez placanja)/iu;
+const EXPLAINS_UNLOCK = /(\bunlock|\btap\b|opens? (it )?when|only you can|its price|stays at|\$\d|\bcard\b|settings|otklju[cč]|karticu|plati)/iu;
+/** He asks for a locked photo to be opened for free. */
+export const begsFreeUnlock = (fanText) => BEGS_FREE.test(String(fanText ?? ""));
+/** Her line explains unlocking, the price or the card. */
+export const explainsUnlock = (text) => EXPLAINS_UNLOCK.test(String(text ?? ""));
+/** How many of her own lines in the last 24 h explained unlocking, the price or the card. */
+export function unlockExplanations(newestFirst, fanUuid, now) {
+  return newestFirst.filter(
+    (m) => m.sender?.uuid !== fanUuid && !m.pricing && !String(m.type ?? "").startsWith("AUTOMATED") && now - (Date.parse(m.sentAt) || 0) < 24 * 3600_000 && explainsUnlock(m.text),
+  ).length;
+}

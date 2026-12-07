@@ -28,7 +28,7 @@ import { replacementDue, withReplacement, ignoreLiftDue,
 } from "./chat.mjs";
 import { withTypo } from "./typo.mjs";
 import { MAX_VOICE_WORDS, speak, spokenText, voiceName, wordCount } from "./voice.mjs";
-import { JUDGE_FIRST, lockNag, LEVEL_WORDS, askCovered, cleanWants, poolShows, saysBusy, RETRY_AFTER_JOIN_DAYS, FREE_PER_DAY, VIP_FREE_PER_DAY, isSelfieFolder, packRefusal, buildPool, poolForFan, isFirstBuyer, freeTalkRun, sincePaidRun, lockedStall, stallDue, priceAnswers, poolItem, MAX_FREE_STREAK, VIP_MAX_FREE_STREAK, FREE_PER_HOUR, VIP_FREE_PER_HOUR, notBuyingRefusal, paidCandidates, photoRefusal, priceAnchorUsd, pickSet, pickPhoto, profileText,salesHistory, turnsAwayMoney, sendsHimAway, saysGoodbye, raisesPaying, saysCannotPay } from "./sales.mjs";
+import { JUDGE_FIRST, lockNag, LEVEL_WORDS, askCovered, cleanWants, poolShows, saysBusy, RETRY_AFTER_JOIN_DAYS, FREE_PER_DAY, VIP_FREE_PER_DAY, isSelfieFolder, packRefusal, buildPool, poolForFan, isFirstBuyer, freeTalkRun, sincePaidRun, lockedStall, stallDue, priceAnswers, poolItem, MAX_FREE_STREAK, VIP_MAX_FREE_STREAK, FREE_PER_HOUR, VIP_FREE_PER_HOUR, notBuyingRefusal, paidCandidates, photoRefusal, priceAnchorUsd, pickSet, pickPhoto, profileText,salesHistory, turnsAwayMoney, sendsHimAway, saysGoodbye, raisesPaying, saysCannotPay, begsFreeUnlock, explainsUnlock, unlockExplanations } from "./sales.mjs";
 
 const none = { type: "object", properties: {}, additionalProperties: false };
 
@@ -417,7 +417,7 @@ export const WARM =
   /(sex|sexy|sexi|seksi|hot\b|horny|naked|nude|kiss|lick|boobs|tits|ass\b|pussy|cock|dick|cum\b|wet\b|bed\b|body|beautiful|gorgeous|pretty|cute|stunning|sweet|babe|baby|darling|princess|love you|i love|miss you|want you|need you|wish i|touch|lep[ao]|lijep|prelep|zgodn|slatk|ljub|poljub|volim|gotivim|želim te|zelim te|hoću te|hocu te|nedostaj|napaljen|uzbu|drka|pick|guz|sis[eau]|kurac|kita|jeb|krevet|gol[aeu]?\b|mazim|maz|guapa|bonita|preciosa|hermosa|me gustas|te quiero|cari[ñn]o|besos?|amor|reina|nena|schön|süß|bella|❤|😍|🔥|😘|💋|🥰|😈|🍑|💦|🤤)/iu;
 // Owner, 6 Dec 2026: explicit heat in his own words, in the languages fans write. A fan who writes like this is asking for the sale.
 export const HOT =
-  /(horny|turned on|so hard|hard for|rock hard|naked|nudes?\b|pussy|\bcock|\bdick|\bcum|\bwet\b|boobs|\btits?\b|titties|\bass\b|booty|fuck|\bsuck|\blick|jerk(ing)? off|stroking|gooning|masturbat|napaljen|uzbu[dđ]|drka|di[zž]e mi|digao|tvrd|pi[cč]k|pizd|guz|\bsis[eaui]|kurac|kur[cč]i|jeb|svr[sš]|\bgol[au]\b|geil|nackt|titten|muschi|schwanz|caliente|cachond|\btetas|\bculo|co[ñn]o|\bpolla|\bverga|desnuda|\bnuda\b|cazzo|\bfiga|🍆|💦|🍑|🤤)/iu;
+  /(horny|turned on|so hard|hard for|rock hard|naked|nudes?\b|pussy|\bcock|\bdick|\bcum|\bwet\b|boobs|\btits?\b|titties|\bass\b|booty|fuck|\bsuck|\blick|jerk(ing)? off|stroking|gooning|masturbat|napaljen|pi[cč]i[cč]|\bli[zž](em|e[sš]|ao|ati)\b|se di[zž]e|uzbu[dđ]|drka|di[zž]e mi|digao|tvrd|pi[cč]k|pizd|guz|\bsis[eaui]|kurac|kur[cč]i|jeb|svr[sš]|\bgol[au]\b|geil|nackt|titten|muschi|schwanz|caliente|cachond|\btetas|\bculo|co[ñn]o|\bpolla|\bverga|desnuda|\bnuda\b|cazzo|\bfiga|🍆|💦|🍑|🤤)/iu;
 export const isHot = (text) => HOT.test(String(text ?? ""));
 const CONTACT_ASK =
   /(other (channel|app|platform)|another (channel|app|platform)|whats ?app|telegram|snap(chat)?|insta(gram)?|your (number|phone|email)|talk (somewhere|outside|elsewhere|through)|drug[ai] (kanal|aplikacij)|broj telefona|tvoj broj|viber)/iu;
@@ -470,7 +470,7 @@ export class JobTools {
    * @param {string=} o.ignoreListUuid
    * @param {() => Promise<{ok: boolean, reason?: string}>} o.gate asks the Worker whether sending is still allowed (pause, daily cap)
    */
-  constructor({ api, fanUuid, newestUuid, followUp, freeHook, thanks, tipGift, noSale, noOffers, vip, trimChat, research, voice, speakFn, sendAt, rules, usaListUuid, ignoreListUuid, gate, lines, sleep, now, random }) {
+  constructor({ api, fanUuid, newestUuid, followUp, retryOffer, freeHook, thanks, tipGift, noSale, noOffers, vip, trimChat, research, voice, speakFn, sendAt, rules, usaListUuid, ignoreListUuid, gate, lines, sleep, now, random }) {
     // fv-17 check, 28 Nov 2026: the same sentence went to several fans within hours. lines.check(hashes) says whether one of these
     // six-word runs went to any fan in the last 48 h; lines.add(hashes) records a sent reply. Only hashes leave the runner, never text.
     this.lines = lines ?? null;
@@ -484,6 +484,8 @@ export class JobTools {
     // Owner, 28 Nov 2026 ("we should make the interest, we are able to send free images"): a message to a fan who has never written
     // (joiner opener, silent re-engage, his like or comment) may carry one free photo or selfie as the hook; never a paid one.
     this.freeHook = !!freeHook;
+    // Owner, 7 Dec 2026: after a buy and a bigger offer he left locked, the follow-up tries again with one easier paid single (postBuyRetry).
+    this.retryOffer = retryOffer ?? null;
     this.thanks = !!thanks;
     this.tipGift = !!tipGift; // owner, 19 Nov 2026: a tip earns photos, so the thank-you may carry up to three (free stock only since 28 Nov 2026)
     this.noSale = !!noSale;
@@ -715,14 +717,27 @@ export class JobTools {
     const messages = await this.readChat(SALES_HISTORY_MESSAGES).catch(() => null);
     if (!messages) return false;
     const his = newFanMessages(messages, this.fanUuid);
-    if (!isHot(his) || saysCannotPay(his) || saysBusy(his) || saysGoodbye(his)) return false;
+    if (saysCannotPay(his) || saysBusy(his) || saysGoodbye(his)) return false;
     const pool = await this.#getPool();
     if (!pool) return false;
     const history = await this.#history(messages);
     const insights = await this.api.getFanInsights(this.fanUuid).catch(() => null);
+    const buyer = this.vip || history.bought > 0 || (insights?.spending?.total?.netTotal ?? 0) > 0;
+    // Owner, 7 Dec 2026 (compact-wildcat-362, a spender: explicit lines, then his own video, and only words came back): a buyer who
+    // sends his own photo or video in a chat that was hot in his recent lines is hot too.
+    const hisNewest = messages.find((m) => m.sender?.uuid === this.fanUuid);
+    const hot = isHot(his) || (buyer && !!hisNewest?.hasMedia && isHot(hisRecentLines(messages, this.fanUuid, 6).join("\n")));
+    if (!hot) return false;
     history.priceAnchorUsd = priceAnchorUsd(insights);
-    if (!paidCandidates(pool, history, this.vip || history.bought > 0).length) return false;
-    return !photoRefusal("paid", history, this.now(), this.rules.minPriceUsd, this.rules, isFirstBuyer(insights, history, this.vip));
+    if (!paidCandidates(pool, history, buyer).length) return false;
+    const refusal = photoRefusal("paid", history, this.now(), this.rules.minPriceUsd, this.rules, isFirstBuyer(insights, history, this.vip));
+    if (!refusal) return true;
+    // Owner, 7 Dec 2026: "we should've put an offer". A buyer's explicit heat is the "his own words show he wants it" that a judge-first hold asks for.
+    if (buyer && refusal.startsWith(JUDGE_FIRST)) {
+      this.judged = true;
+      return true;
+    }
+    return false;
   }
 
   #getPool() {
@@ -946,6 +961,19 @@ export class JobTools {
         "Not sent: he bought from you in the last hours and your last two lines to him were questions. A third reads like an interview " +
           "(22 Nov 2026: the top spender wrote \"Repetitive questions and behavior...\" and stopped opening the chat). Make this line a reaction, a tease or a short piece of your story with no question, and call send_reply again.",
       );
+    }
+
+    // Owner, 7 Dec 2026: "stop arguing with $0 fans who keep begging for a free unlock". He never paid, asks again to have a locked
+    // photo opened for free, and she already explained unlocking in the last 24 h: no new explanation. Refused twice at most.
+    if (!this.vip && !this.research && !this.thanks && explainsUnlock(text) && (this.begRefusals ??= 0) < 2) {
+      const chat = await this.readChat(SALES_HISTORY_MESSAGES).catch(() => null);
+      if (chat && begsFreeUnlock(newFanMessages(chat, fanUuid)) && unlockExplanations(chat, fanUuid, this.now()) >= 1) {
+        const history = await this.#history(chat).catch(() => null);
+        if (history && !(history.bought > 0)) {
+          this.begRefusals += 1;
+          return refuse("Not sent: he keeps asking you to open a locked photo for free and you already told him how unlocking works. Saying it again is arguing, and it has never made a $0 fan pay. Do not explain unlocking, the price or the card again and do not mention the photo. Send one short, warm line about something else (his day, what he told you), or a playful no in a few words, and call send_reply again. Never open it for free.");
+        }
+      }
     }
 
     // 5 Dec 2026: no unasked reminder of a locked photo. Refused twice at most, so he is never left unanswered.
@@ -1471,8 +1499,11 @@ export class JobTools {
   async #sendPhoto(args) {
     const { api, fanUuid, rules } = this;
     const kind = args.kind === "paid" ? "paid" : "free";
-    if (this.followUp && !(this.freeHook && kind === "free"))
+    const retryPaid = !!this.retryOffer && kind === "paid" && !this.photoSent;
+    if (this.followUp && !(this.freeHook && kind === "free") && !retryPaid)
       return refuse(this.freeHook ? "No paid photo before he has written: one free photo or selfie at most. Stop here." : "No photos in a follow-up. Stop here.");
+    if (this.followUp && retryPaid && !(Number(args.price_usd) < this.retryOffer.lockedUsd))
+      return refuse(`Not sent: this is the second try after he left your $${this.retryOffer.lockedUsd} offer locked. Make it easier: one single priced below $${this.retryOffer.lockedUsd}, near the $${this.retryOffer.boughtUsd} he paid, and call it again.`);
     if (this.noSale && kind === "paid") return refuse("He is sold nothing after a refund or chargeback: no paid photo. Stop here.");
     if (this.noOffers && kind === "paid") return refuse("He asked you not to sell to him: no paid photo. Stop here.");
     if (this.thanks && kind === "paid") return refuse("No paid photo in a thank-you for his tip: the next offer waits until he flirts again. Stop here.");
@@ -1612,7 +1643,8 @@ export class JobTools {
     if (!this.vip && !history.payIntent && !history.photoAsk && !hotNow && messages.length < SALES_HISTORY_MESSAGES && this.now() - firstHis < NEW_FAN_LOCK_WAIT_MS)
       return "Not sent: he started writing to you only minutes ago and has shown no heat and asked for nothing. A lock now reads like a vending machine. Talk with him first: answer him, give him a piece of you, flirt back; a free photo may come when it fits. The priced one goes out the moment he asks, gets hot or brings up paying.";
     // He asked her something (not for a photo or a price): the lock is not the answer. Refused once.
-    if (!this.questionNudged && !history.payIntent && !history.photoAsk && asksHer(his)) {
+    // Owner, 7 Dec 2026 (compact-wildcat-362 asked something explicit and got "I'll keep that a mystery"): an explicit question is heat.
+    if (!this.questionNudged && !history.payIntent && !history.photoAsk && asksHer(his) && !isHot(his)) {
       this.questionNudged = true;
       return "Not sent: his last message asks you something (a question, or to talk somewhere else), and a lock is not an answer. Answer him in words now with send_reply (another channel: say kindly that you only chat here). If the mood is hot after that, call this again and it goes out with your answer.";
     }

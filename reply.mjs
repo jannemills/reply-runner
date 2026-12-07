@@ -7,6 +7,7 @@ import { answeredSince, cameBackAt, freePhotoSince, herLastTypedAt, formatChat, 
 import { classifyPhoto, fanPhotoMessages } from "./fan/vision.mjs";
 import { startToolServer } from "./fan/mcp.mjs";
 import { JobTools, RESEARCH_TOOLS, TOOLS } from "./fan/tools.mjs";
+import { postBuyRetry } from "./fan/sales.mjs";
 
 const { JOB_ID, WORKER_URL, JOB_SECRET } = process.env;
 if (!/^[0-9a-f-]{36}$/.test(JOB_ID ?? "")) throw new Error("bad job id");
@@ -232,8 +233,12 @@ if (jobRes.status === 404) {
     const isUsa = !!job.usaListUuid && (await usaP).includes(job.usaListUuid);
     if (isUsa)
       agent.prompt = `${agent.prompt}\n\nHe is on your English list: write to him in English, also if earlier messages or automations to him were in Serbian, unless he himself writes to you in another language.`;
+    // Owner, 7 Dec 2026 ("it's ok that we tried bigger price but we should have tried again"): he bought, the bigger offer after it stayed locked.
+    const retryOffer = (followUp || reengage) && hasWritten && !job.noSale && !job.noOffers ? postBuyRetry(messages, fanUuid, Date.now()) : null;
+    if (retryOffer)
+      agent.prompt = `${agent.prompt}\n\nHe bought your $${retryOffer.boughtUsd} offer, and the $${retryOffer.lockedUsd} one you sent after it is still locked. Trying a bigger step was right; now try again, easier: one warm line in his language that picks up the chat, and one paid single (send_photo kind paid) priced below $${retryOffer.lockedUsd}, near the $${retryOffer.boughtUsd} he paid, with that line as its caption. Never mention the locked one or the price difference. This is the only photo in this message.`;
     if (quietFollowUp)
-      agent.prompt = `${agent.prompt}\n\nHe wrote once or twice and went quiet after your answer, and he has never had a free photo from you. This follow-up may be one free photo or selfie (send_photo kind free or send_selfie) with a few playful words in his language as the caption, instead of another question. Never a paid one here.`;
+      agent.prompt =`${agent.prompt}\n\nHe wrote once or twice and went quiet after your answer, and he has never had a free photo from you. This follow-up may be one free photo or selfie (send_photo kind free or send_selfie) with a few playful words in his language as the caption, instead of another question. Never a paid one here.`;
 
     // Owner, 17 Nov 2026 (token budget): his last 20 messages and her notes go into the first prompt, in the same format read_chat uses,
     // so the model needs no read_chat/read_memory turns. The tools stay for older context.
@@ -255,6 +260,7 @@ if (jobRes.status === 404) {
       fanUuid,
       newestUuid: newestPersonal(messages)?.uuid,
       followUp: followUp || reengage || (!!engaged && !hasWritten), // no photos in these...
+      retryOffer, // ...except one easier paid single after a buy and a bigger offer left locked (owner, 7 Dec 2026)
       // 5 Dec 2026: a silent joiner's touches 1 and 2 are text only (0 of 43 photo openers were answered); the photo is touch 3.
       freeHook: ((reengage || !!engaged) && !hasWritten && !(job.touch >= 1 && job.touch < 3)) || (reengage && !!backAt) || quietFollowUp, // ...except one free photo or selfie as the hook for a fan who never wrote, just came back (owner, 28 Nov 2026) or wrote once or twice and went quiet (fv-17 check)
       thanks,
