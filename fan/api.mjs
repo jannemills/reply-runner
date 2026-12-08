@@ -85,8 +85,18 @@ export function createApi(token, base = process.env.FAN_API_URL || "https://api.
     /** One page, newest first. Pass the oldest uuid seen so far to get the page before it. */
     async fetchMessages(fanUuid, before) {
       const anchor = before ? `&beforeMessageUuid=${before}` : "";
-      const res = await call(`/chats/${fanUuid}/messages?size=${PAGE_SIZE}&markAsRead=false${anchor}`);
-      return (await res.json()).data;
+      try {
+        const res = await call(`/chats/${fanUuid}/messages?size=${PAGE_SIZE}&markAsRead=false${anchor}`);
+        return (await res.json()).data;
+      } catch (err) {
+        // 9 Dec 2026: for the first minutes of a new chat Fanvue answers 404 "Conversation not found" here, while the chat list
+        // already has it and sending works. Every job for a new subscriber failed. Its newest message is read from the list instead.
+        if (err.status !== 404 || before) throw err;
+        const chat = (await (await call(`/chats?userUuids=${fanUuid}&size=1`)).json()).data?.find((c) => c.user?.uuid === fanUuid);
+        const last = chat?.lastMessage;
+        if (!last) throw err;
+        return [{ ...last, sender: { uuid: last.senderUuid }, mediaUuids: [], pricing: null }];
+      }
     },
     /**
      * The text of his comment on her post (by comment id, else his newest one there), at most 500 characters, or null.
@@ -101,7 +111,12 @@ export function createApi(token, base = process.env.FAN_API_URL || "https://api.
       return typeof text === "string" && text.trim() ? text.trim().slice(0, 500) : null;
     },
     async getNotes(fanUuid) {
-      return (await (await call(`/chats/${fanUuid}/notes`)).json()).notes;
+      try {
+        return (await (await call(`/chats/${fanUuid}/notes`)).json()).notes;
+      } catch (err) {
+        if (err.status === 404) return ""; // 9 Dec 2026: a brand-new chat (see fetchMessages) has no notes yet
+        throw err;
+      }
     },
     async putNotes(fanUuid, notes) {
       await call(`/chats/${fanUuid}/notes`, { method: "PUT", body: JSON.stringify({ notes }) });
