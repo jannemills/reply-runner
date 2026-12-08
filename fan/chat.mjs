@@ -47,6 +47,14 @@ export function herReplies(newestFirst, fanUuid) {
   return count;
 }
 
+/**
+ * Owner, 9 Dec 2026: her first 10 replies to a fan go out as fast as possible, on Haiku with no send delay. A full page of
+ * messages (PAGE_SIZE 50) means a long chat, whatever the count.
+ */
+export const FAST_REPLIES = 10;
+export const FAST_MODEL = "claude-haiku-5-5";
+export const isEarlyChat = (newestFirst, fanUuid) => newestFirst.length < 50 && herReplies(newestFirst, fanUuid) < FAST_REPLIES;
+
 /** True when the newest personal message came from the fan. */
 export const needsReply = (newestFirst, fanUuid) => newestPersonal(newestFirst)?.sender.uuid === fanUuid;
 

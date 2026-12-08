@@ -3,7 +3,7 @@
 // Never print the job, the chat or Claude's output: this log is public.
 import { createApi } from "./fan/api.mjs";
 import { FALLBACK, runAgent, runFilter } from "./fan/claude.mjs";
-import { answeredSince, cameBackAt, freePhotoSince, herLastTypedAt, formatChat, isHandedOver, justJoined, lowSignalKind, needsReply, newCreatorMessages, newFanMessages, newestPersonal, reactedTo, researchNeedsReply, splitNotes, stillNewest, unansweredRuns, quietStarter, isIcebreaker } from "./fan/chat.mjs";
+import { answeredSince, cameBackAt, freePhotoSince, herLastTypedAt, formatChat, isHandedOver, justJoined, lowSignalKind, needsReply, newCreatorMessages, newFanMessages, newestPersonal, reactedTo, researchNeedsReply, splitNotes, stillNewest, unansweredRuns, quietStarter, isIcebreaker, isEarlyChat, FAST_MODEL } from "./fan/chat.mjs";
 import { classifyPhoto, fanPhotoMessages } from "./fan/vision.mjs";
 import { startToolServer } from "./fan/mcp.mjs";
 import { JobTools, RESEARCH_TOOLS, TOOLS } from "./fan/tools.mjs";
@@ -227,6 +227,8 @@ if (jobRes.status === 404) {
     if (!promptRes.ok) throw new Error(`fetching the prompt failed: ${promptRes.status}`);
     const agent = await promptRes.json();
     if (agent.skip || !agent.model) return void (await post("", { done: true, skipped: "answered" })); // review, 26 Nov 2026: never run Claude without a model
+    const early = !job.vip && isEarlyChat(messages, fanUuid); // owner, 9 Dec 2026: first 10 replies as fast as possible
+    if (early) agent.model = FAST_MODEL;
     // His comment goes to the model here, never through the Worker.
     if (comment) agent.prompt = `${agent.prompt}\n\n<his_comment>\n${comment}\n</his_comment>`;
     // Chat review, 14 Nov 2026: a fan on the English (USA) list got Serbian until he asked "English?".
@@ -270,7 +272,7 @@ if (jobRes.status === 404) {
       vip: !!job.vip,
       voice: !!job.voice && !isUsa, // owner, 21 Nov 2026: voice notes only for Serbian fans on VOICE_FAN_UUIDS
       trimChat: !!job.trimChat,
-      sendAt: followUp ? undefined : job.sendAt, // owner, 5 Dec 2026: a new fan's reply is held to its random 0-3 min send time too
+      sendAt: followUp || early ? undefined : job.sendAt, // owner, 9 Dec 2026: the first 10 replies are never held
       rules: job.rules,
       usaListUuid: job.usaListUuid,
       ignoreListUuid: job.ignoreListUuid,
