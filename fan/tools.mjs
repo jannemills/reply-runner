@@ -813,9 +813,10 @@ export class JobTools {
     const hold = this.sendAt ? Math.min(this.sendAt - this.now(), MAX_HOLD_MS) : 0;
     if (hold > 0) await this.#wait(hold);
 
-    // He wrote again or someone answered by hand while Claude was writing: this reply is out of date.
+    // He wrote again or someone answered by hand while Claude was writing: this reply is out of date. Owner, 9 Dec 2026 (two fans
+    // left waiting, never late): one more message from him alone no longer drops the reply, as photos already did (#anchorHolds).
     const latest = await api.fetchMessages(fanUuid);
-    if (newestPersonal(latest)?.uuid !== this.newestUuid) {
+    if (!this.#anchorOk(latest)) {
       this.wroteAgain = true;
       return refuse("The chat changed. Do not reply. Stop here.");
     }
