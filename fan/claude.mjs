@@ -31,12 +31,14 @@ export function runClaude({ prompt, model, system, schema, effort = "low", workD
   if (allowedTools.length) args.push("--allowedTools", allowedTools.join(","));
 
   const { PATH, HOME, CLAUDE_CODE_OAUTH_TOKEN } = process.env;
+  // 9 Dec 2026: a send may wait up to 100 s for Fanvue's rate limit; the tool call must not time out first.
+  const MCP_TOOL_TIMEOUT = "150000";
   return new Promise((resolve, reject) => {
     // An empty folder and a minimal environment, so nothing else can reach the conversation.
     const child = spawn(
       "claude",
       ["-p", "--output-format", "json", "--effort", effort, "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence", ...args],
-      { cwd, env: { PATH, HOME, CLAUDE_CODE_OAUTH_TOKEN }, stdio: ["pipe", "pipe", "pipe"] },
+      { cwd, env: { PATH, HOME, CLAUDE_CODE_OAUTH_TOKEN, MCP_TOOL_TIMEOUT }, stdio: ["pipe", "pipe", "pipe"] },
     );
     let out = "";
     let err = "";

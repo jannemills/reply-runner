@@ -16,7 +16,10 @@ jobs:
     env:
       FANVUE_CLAUDE_MODE: ${{ vars.FANVUE_CLAUDE_MODE || 'subscription' }}
     steps:
+      # 9 Dec 2026 (replies in 0-30 s): in subscription mode the code is fetched by a plain git fetch in the job step (about 1 s
+      # instead of about 3 s for the checkout action), and the CLI's PATH is set there too.
       - uses: actions/checkout@v4
+        if: env.FANVUE_CLAUDE_MODE == 'api'
       # Owner, 9 Dec 2026 (replies in 0-30 s): the CLI is cached, as in bio.yml.
       - name: Restore Claude Code
         if: env.FANVUE_CLAUDE_MODE == 'subscription'
@@ -28,9 +31,6 @@ jobs:
       - name: Install Claude Code
         if: env.FANVUE_CLAUDE_MODE == 'subscription' && steps.claude-cache.outputs.cache-hit != 'true'
         run: npm install -g --prefix ~/.claude-cli @anthropic-ai/claude-code@2.1.316
-      - name: Add Claude Code to PATH
-        if: env.FANVUE_CLAUDE_MODE == 'subscription'
-        run: echo "$HOME/.claude-cli/bin" >> "$GITHUB_PATH"
       # Owner, 22 Nov 2026 (replies within a minute): node_modules is cached, so the install (about 8 s) is skipped on a hit.
       - name: Cache Agent SDK
         if: env.FANVUE_CLAUDE_MODE == 'api'
@@ -51,7 +51,12 @@ jobs:
           WIRO_API_SECRET: ${{ secrets.WIRO_API_SECRET }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ env.FANVUE_CLAUDE_MODE == 'subscription' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
           ANTHROPIC_API_KEY: ${{ env.FANVUE_CLAUDE_MODE == 'api' && secrets.ANTHROPIC_API_KEY || '' }}
-        run: node reply.mjs
+        run: |
+          if [ ! -f reply.mjs ]; then
+            git init -q . && git fetch -q --depth 1 "https://github.com/${GITHUB_REPOSITORY}" "$GITHUB_SHA" && git checkout -q FETCH_HEAD
+          fi
+          export PATH="$HOME/.claude-cli/bin:$PATH"
+          node reply.mjs
 
   verify-api:
     if: github.event_name == 'workflow_dispatch'

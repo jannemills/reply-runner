@@ -13,6 +13,10 @@ export function createApi(token, base = process.env.FAN_API_URL || "https://api.
   async function call(path, init = {}) {
     // 12 Nov 2026: a backlog of parallel jobs hit Fanvue's rate limit (429) and the replies were lost. Wait and retry,
     // at most ~35 s in all, because a tool call times out after about a minute.
+    // 9 Dec 2026: 61 sends in 90 minutes failed at once with 429 (Fanvue asked for a wait longer than 35 s) and those fans got
+    // nothing. A message to a fan now waits out what Fanvue asks, up to 100 s (the Claude tool timeout is raised to match).
+    const isSend = init.method === "POST" && /^\/chats\/[^/]+\/message$/.test(path);
+    const budget = isSend ? 100_000 : 35_000;
     const started = Date.now();
     let res;
     for (let attempt = 0; ; attempt++) {
@@ -20,10 +24,14 @@ export function createApi(token, base = process.env.FAN_API_URL || "https://api.
         ...init,
         headers: { Authorization: `Bearer ${token}`, "X-Fanvue-API-Version": VERSION, "Content-Type": "application/json" },
       });
-      if (res.status !== 429 || attempt >= 4) break;
+      if (res.status !== 429) break;
       const asked = Number(res.headers.get("retry-after"));
+      // Numbers and fixed words only: which kind of call, what Fanvue asked for.
+      const h = (k) => (/^[0-9.]{1,12}$/.test(res.headers.get(k) ?? "") ? res.headers.get(k) : "-");
+      console.log(`fanvue 429: ${init.method ?? "GET"} ${isSend ? "message" : path.split("?")[0].replace(/[0-9a-f]{8}-[0-9a-f-]{27}/gi, "id")} retry-after=${h("retry-after")} limit=${h("x-ratelimit-limit")} remaining=${h("x-ratelimit-remaining")} reset=${h("x-ratelimit-reset")}`);
+      if (attempt >= (isSend ? 6 : 4)) break;
       const wait = (asked > 0 ? asked * 1000 : 2000 * 2 ** attempt) + Math.random() * 1500;
-      if (Date.now() - started + wait > 35_000) break;
+      if (Date.now() - started + wait > budget) break;
       await new Promise((r) => setTimeout(r, wait));
     }
     if (!res.ok) {
@@ -57,6 +65,14 @@ export function createApi(token, base = process.env.FAN_API_URL || "https://api.
     return vaultReads.get(key);
   };
 
+  // 9 Dec 2026 (speed): his chat row (creator flag, lists) is read once per job, not once for each question.
+  const chatRows = new Map();
+  const rowOf = (userUuid) => {
+    if (!chatRows.has(userUuid))
+      chatRows.set(userUuid, call(`/chats?userUuids=${userUuid}&size=1`).then((r) => r.json()).then((b) => b.data?.find((c) => c.user?.uuid === userUuid) ?? b.data?.[0]).catch((err) => (chatRows.delete(userUuid), Promise.reject(err))));
+    return chatRows.get(userUuid);
+  };
+
   const fansBy = async (query, maxPages) => new Set((await pages(`/chats?${query}`, maxPages)).map((chat) => chat.user.uuid));
 
   return {
@@ -74,13 +90,11 @@ export function createApi(token, base = process.env.FAN_API_URL || "https://api.
     },
     /** True when the other side of this chat is a creator account. */
     async isCreator(userUuid) {
-      const body = await (await call(`/chats?userUuids=${userUuid}&size=1`)).json();
-      return !!body.data?.[0]?.isCreator;
+      return !!(await rowOf(userUuid))?.isCreator;
     },
     /** The custom lists this fan is on (uuids). */
     async fanLists(userUuid) {
-      const body = await (await call(`/chats?userUuids=${userUuid}&size=1`)).json();
-      return (body.data?.[0]?.customLists ?? []).map((l) => l.uuid);
+      return ((await rowOf(userUuid))?.customLists ?? []).map((l) => l.uuid);
     },
     /** One page, newest first. Pass the oldest uuid seen so far to get the page before it. */
     async fetchMessages(fanUuid, before) {
