@@ -951,11 +951,19 @@ export class JobTools {
       return refuse(HOT_NO_OFFER);
     }
 
-    // Owner, 10 Dec 2026 (yeasty-chicken-477: hot buyer, a photo was picked, the price was refused and only words went out).
-    if (!firstReply && !this.photoSent && this.photoTried && this.picked && !this.followUp && !this.thanks && !this.noSale && !this.noOffers && !this.research && (this.unsentRefusals ??= 0) < 2 && (await this.#hotOpen())) {
-      this.unsentRefusals += 1;
-      this.offerOwed = true;
-      return refuse("Not sent: he is hot and the photo you picked has not gone out. Call send_photo (or send_ppv_pack) again now with your price and this line as its caption; if the price was refused, change it as the refusal said. Do not answer with words only.");
+    // Owner, 10 Dec 2026 ("be smart and always sell"): in 34 of 47 runs a photo was picked, a hold refused it and only words went out.
+    // Words in its place are held once (twice for a hot fan, yeasty-chicken-477); the model judges, never when he is busy, leaving or short.
+    if (!firstReply && !this.photoSent && this.photoTried && this.picked && !this.followUp && !this.thanks && !this.noSale && !this.noOffers && !this.research) {
+      const his = newFanMessages(latest, fanUuid);
+      const free = !saysBusy(his) && !saysGoodbye(his) && !saysCannotPay(his);
+      if (free && (this.unsentRefusals ??= 0) < ((await this.#hotOpen()) ? 2 : 1)) {
+        this.unsentRefusals += 1;
+        this.offerOwed = true;
+        return refuse(
+          "Not sent: the photo you picked has not gone out, and we always try to sell. Call send_photo (or send_ppv_pack) again now with your price and a caption that answers what he just said: a hold passes on the next call, and a refused price is changed as the refusal said. " +
+            "Only if you judge an offer would truly hurt this chat (he is sad, or waits for a real answer first), call send_reply again with words.",
+        );
+      }
     }
 
     // Sales check, 28 Nov 2026: next to a locked offer he did not open, he kept writing and she kept answering in words about the
