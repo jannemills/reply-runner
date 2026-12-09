@@ -299,6 +299,17 @@ if (jobRes.status === 404) {
         add: async (hashes) => void (await post("/lines", { mode: "add", hashes })),
       },
     });
+    // 9 Dec 2026 (reply in 0-30 s): what the photo guards will ask for is told before the model writes, so no draft is refused for it.
+    // At most 2.5 s; a slow or failed check adds nothing and the guards still apply.
+    if (plain) {
+      let timer;
+      const hint = await Promise.race([tools.preflight().catch(() => ""), new Promise((r) => (timer = setTimeout(() => r(""), 2_500)))]);
+      clearTimeout(timer);
+      if (hint) {
+        agent.prompt = `${agent.prompt}\n\n${hint}`;
+        console.log("preflight: photo step owed");
+      }
+    }
     const gated = { call: async (name, args) => ((await safeP) ? tools.call(name, args) : { text: "Stop here.", isError: true }) };
     const server = await startToolServer(gated, TOOLS);
     try {

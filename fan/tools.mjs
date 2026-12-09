@@ -305,6 +305,7 @@ const firstUnlockPrice = (priceUsd) =>
   `Not sent: he has never paid you, and $${priceUsd} is too much for a first unlock. The first one is $3 to $${FIRST_UNLOCK_MAX_USD}: ` +
   "first offers above that stayed locked every time, small ones were bought within minutes and the next step sold higher. " +
   `Call it again with the same nude, wants and caption and a price_usd of 3 to ${FIRST_UNLOCK_MAX_USD}. From his first purchase on there is no limit.`;
+const CHAT_CACHE_MS = 5_000; // one chat read serves the guards of one draft (9 Dec 2026)
 const HOT_NO_OFFER =
   "Not sent: he is hot right now (read his last lines) and you are answering in words only. A hot fan is never left without a priced step, " +
   "a new fan included: call send_photo kind paid NOW, before any send_reply, with a few words that answer what he just said as its caption " +
@@ -707,7 +708,46 @@ export class JobTools {
     return this.firstReplyKnown;
   }
 
+  /**
+   * 9 Dec 2026 (reply in 0-30 s): the sales guards below each read his chat, up to four times for one draft, and those reads were
+   * most of the remaining Fanvue 429s. One read is reused for a few seconds, and never across a message we sent. The "chat
+   * changed" check before a send still reads it fresh.
+   */
   async readChat(wanted) {
+    const c = this.chatCache;
+    if (c && c.wanted >= wanted && c.sentUuid === this.sentUuid && this.now() - c.at < CHAT_CACHE_MS) return (await c.p).slice(0, wanted);
+    const p = this.#readChat(wanted);
+    this.chatCache = { wanted, sentUuid: this.sentUuid, at: this.now(), p };
+    p.catch(() => {
+      if (this.chatCache?.p === p) this.chatCache = null;
+    });
+    return p;
+  }
+
+  /**
+   * 9 Dec 2026 (reply in 0-30 s): a draft refused by a sales guard costs a whole model turn; 41 of 121 runs had one, and a run
+   * with two refusals took 30 s against 7 s. The state the photo guards act on is known before the model writes, so it is told
+   * up front in the guard's own terms. The guards stay as they are. Empty when nothing is owed or the check takes too long.
+   */
+  async preflight() {
+    if (this.followUp || this.thanks || this.noSale || this.noOffers || this.research) return "";
+    if (await this.#firstReply()) return "";
+    const lines = [];
+    if (await this.#photoAskOpen()) lines.push("He asked to see you and there are photos for him: answer his ask with a photo (send_photo or send_ppv_pack, your words as its caption), called before any send_reply.");
+    else if (await this.#hotOpen()) lines.push("He is hot right now: give him a priced step in this reply. Call send_photo kind paid first, before any send_reply, with a few words answering him as its caption (a fan who never paid: one single at $3-5; a buyer: at or above his level). Words only if he is sad, cannot pay or is leaving.");
+    else if (!this.vip) {
+      const limit = this.rules.freeTalkMaxReplies ?? 12;
+      const chat = await this.readChat(SALES_HISTORY_MESSAGES).catch(() => null);
+      if (chat && freeTalkRun(chat, this.fanUuid) >= limit) {
+        const history = await this.#history(chat);
+        if (isFirstBuyer(await this.api.getFanInsights(this.fanUuid).catch(() => null), history, this.vip))
+          lines.push(`You have written ${limit}+ text replies to him with no photo and he has never paid: this reply is ONE small paid single (send_photo kind paid, small and easy), called before any send_reply, with his own last words turned into its caption. Words only if he is sad, worried or saying goodnight.`);
+      }
+    }
+    return lines.length ? `<before_you_write>\n${lines.join("\n")}\nSending only words here will be refused once, so do it in your first try.\n</before_you_write>` : "";
+  }
+
+  async #readChat(wanted) {
     const messages = [];
     let page = await this.api.fetchMessages(this.fanUuid);
     messages.push(...page);
