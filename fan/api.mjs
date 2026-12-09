@@ -10,14 +10,18 @@ export class FanError extends Error {
 }
 
 export function createApi(token, base = process.env.FAN_API_URL || "https://api.fanvue.com", vault) {
+  // 10 Dec 2026: all 15 runs that ended without a reply had a send tool fail on 429, mostly on the chat or notes read just before
+  // sending (35 s budget, Fanvue asked for up to 47 s). While a send tool runs, every call may wait until this deadline instead.
+  let patientUntil = 0;
+  let patientTools = 0;
   async function call(path, init = {}) {
     // 12 Nov 2026: a backlog of parallel jobs hit Fanvue's rate limit (429) and the replies were lost. Wait and retry,
     // at most ~35 s in all, because a tool call times out after about a minute.
     // 9 Dec 2026: 61 sends in 90 minutes failed at once with 429 (Fanvue asked for a wait longer than 35 s) and those fans got
     // nothing. A message to a fan now waits out what Fanvue asks, up to 100 s (the Claude tool timeout is raised to match).
     const isSend = init.method === "POST" && /^\/chats\/[^/]+\/message$/.test(path);
-    const budget = isSend ? 100_000 : 35_000;
     const started = Date.now();
+    const budget = patientTools > 0 ? Math.max(patientUntil - started, 0) : isSend ? 100_000 : 35_000;
     let res;
     for (let attempt = 0; ; attempt++) {
       res = await fetch(`${base}${path}`, {
@@ -76,6 +80,16 @@ export function createApi(token, base = process.env.FAN_API_URL || "https://api.
   const fansBy = async (query, maxPages) => new Set((await pages(`/chats?${query}`, maxPages)).map((chat) => chat.user.uuid));
 
   return {
+    /** Runs a send tool with every Fanvue call allowed to wait out 429s until `ms` from now (under the 150 s tool timeout). */
+    async patient(ms, fn) {
+      patientTools += 1;
+      patientUntil = Math.max(patientUntil, Date.now() + ms);
+      try {
+        return await fn();
+      } finally {
+        patientTools -= 1;
+      }
+    },
     /** One media item of a message, with signed URLs (used to look at a fan's photo). */
     async messageMedia(userUuid, messageUuid, mediaUuid) {
       const body = await (await call(`/chats/${userUuid}/messages/${messageUuid}/media?mediaUuids=${mediaUuid}`)).json();

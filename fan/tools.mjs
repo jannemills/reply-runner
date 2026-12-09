@@ -211,6 +211,7 @@ const TRIMMED_CHAT_MESSAGES = 15;
 const TRIMMED_MAX_CHAT_MESSAGES = 40;
 const MAX_CHAT_MESSAGES = 200;
 const SALES_HISTORY_MESSAGES = 500;
+const SEND_PATIENCE_MS = 135_000; // a send tool may wait out 429s this long, under the 150 s MCP tool timeout
 const MAX_HOLD_MS = 40_000; // under the Action's one-minute MCP tool timeout
 const PAGE_SIZE = 50;
 // Owner, 6 Nov 2026: "in the moment" was taken in a taxi, "in the moment 1" at home. The scene now comes from the "(scene)" in the
@@ -510,6 +511,12 @@ export class JobTools {
   }
 
   async call(name, args) {
+    // 10 Dec 2026: a send waits out Fanvue's rate limit instead of failing, which left the model with nothing sent.
+    if (name.startsWith("send_") && this.api.patient) return this.api.patient(SEND_PATIENCE_MS, () => this.#call(name, args));
+    return this.#call(name, args);
+  }
+
+  async #call(name, args) {
     if (this.research && !RESEARCH_TOOLS.some((t) => t.name === name)) return refuse("Not available in this chat.");
     if (this.notBuying && name.startsWith("send_")) return refuse("You stopped answering him. Send nothing.");
     if (name.startsWith("send_") || ["hand_over", "stop_chat", "stop_non_buyer"].includes(name)) this.acted = true;
