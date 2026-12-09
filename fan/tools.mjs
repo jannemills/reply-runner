@@ -296,7 +296,8 @@ const NEW_FAN_LOCK_WAIT_MS = 10 * 60_000; // 12 h review, 5 Dec 2026: no lock in
 const EARLY_PAID =
   "Not sent: he has written two messages or fewer, shown no heat, asked for nothing, and has had no free photo from you yet. A lock on plain talk this early " +
   "reads like a vending machine and nobody bought one. Connect first: answer him in your own words, with one piece of you and something easy for him to answer. " +
-  "The moment he asks to see you, talks about paying or gets hot, the small first unlock goes out in that reply.";
+  "The moment he asks to see you, talks about paying or gets hot, the small first unlock goes out in that reply. " +
+  "Judge him yourself from his own words, not from a word list: if he wants to see you or is hot in any way he says it (\"can I see you\", \"send it\", a yes to your tease, a dirty line, \"good girl\", 😏🔥), call send_photo again now and it goes out, a never-paid fan's first unlock at $3-5, with a caption that answers him. Never tease a photo again without sending it.";
 // Owner, 6 Dec 2026: a first offer to a fan who never paid is $3-5. In three days nine first offers of $6-9 went to new fans within
 // minutes and none was bought; the $3 one was bought in 90 seconds and its buyer took the next step. The price climbs after his first buy.
 const FIRST_UNLOCK_MAX_USD = 5;
@@ -1536,7 +1537,11 @@ export class JobTools {
     if (this.noSale && kind === "paid") return refuse("He is sold nothing after a refund or chargeback: no paid photo. Stop here.");
     if (this.noOffers && kind === "paid") return refuse("He asked you not to sell to him: no paid photo. Stop here.");
     if (this.thanks && kind === "paid") return refuse("No paid photo in a thank-you for his tip: the next offer waits until he flirts again. Stop here.");
-    if (kind === "paid" && (await this.#tooEarlyForPaid())) return refuse(EARLY_PAID);
+    // Owner, 10 Dec 2026: held once, like the 10-minute rule: the model judges whether he asked or is hot in his own words.
+    if (kind === "paid" && !this.earlyPaidNudged && (await this.#tooEarlyForPaid())) {
+      this.earlyPaidNudged = true;
+      return refuse(EARLY_PAID);
+    }
     const priceUsd = args.price_usd === undefined ? undefined : Number(args.price_usd);
     if (isHandedOver(await api.getNotes(fanUuid), this.now())) return refuse("This chat is with a person. Stop here.");
     const gate = await this.gate();
@@ -1669,8 +1674,12 @@ export class JobTools {
     const firstHis = Math.min(...messages.filter((m) => m.sender?.uuid === this.fanUuid).map((m) => Date.parse(m.sentAt) || Infinity));
     // Owner, 6 Dec 2026: heat counts like an ask, so a hot newcomer is sold to from her second reply on.
     const hotNow = isHot(hisRecentLines(messages, this.fanUuid, 6).join("\n"));
-    if (!this.vip && !history.payIntent && !history.photoAsk && !hotNow && messages.length < SALES_HISTORY_MESSAGES && this.now() - firstHis < NEW_FAN_LOCK_WAIT_MS)
-      return "Not sent: he started writing to you only minutes ago and has shown no heat and asked for nothing. A lock now reads like a vending machine. Talk with him first: answer him, give him a piece of you, flirt back; a free photo may come when it fits. The priced one goes out the moment he asks, gets hot or brings up paying.";
+    // Owner, 10 Dec 2026 ("be smart and check when the incomer is hot and wants to see us to avoid the 10 minute rule"): the word lists
+    // missed "can i see u rn" and a "yes please" to her own tease. The rule is now held once: the model judges him and its second call goes.
+    if (!this.newFanLockNudged && !this.vip && !history.payIntent && !history.photoAsk && !hotNow && messages.length < SALES_HISTORY_MESSAGES && this.now() - firstHis < NEW_FAN_LOCK_WAIT_MS) {
+      this.newFanLockNudged = true;
+      return "Not sent yet: he started writing to you only minutes ago. A lock on plain small talk reads like a vending machine. Judge him yourself from his own words, not from a word list: if he wants to see you or is hot in any way he says it (\"can I see you\", \"send it\", a yes to your tease, a dirty line, \"good girl\", 😏🔥), call send_photo again now and it goes out, a never-paid fan's first unlock at $3-5, with a caption that answers him. Never tease a photo again without sending it. If he is only chatting, talk with him first: answer him, give him a piece of you, flirt back.";
+    }
     // He asked her something (not for a photo or a price): the lock is not the answer. Refused once.
     // Owner, 7 Dec 2026 (compact-wildcat-362 asked something explicit and got "I'll keep that a mystery"): an explicit question is heat.
     if (!this.questionNudged && !history.payIntent && !history.photoAsk && asksHer(his) && !isHot(his)) {
