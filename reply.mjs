@@ -50,7 +50,7 @@ if (jobRes.status === 404) {
   const { fanUuid } = job;
   // 24 Nov 2026: what queued this job and what kind it is, never who (this repo is public). Slow replies and send failures can be traced from it.
   console.log(`trigger: ${job.via ?? "unknown"}; research: ${job.research ? "yes" : "no"}; fan id format: ${/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(String(fanUuid)) ? "uuid" : "not a uuid"}`);
-  const api = createApi(job.token);
+  const api = createApi(job.token, undefined, job.vault);
   try {
     await reply();
   } catch (err) {

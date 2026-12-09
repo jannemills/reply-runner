@@ -9,7 +9,7 @@ export class FanError extends Error {
   }
 }
 
-export function createApi(token, base = process.env.FAN_API_URL || "https://api.fanvue.com") {
+export function createApi(token, base = process.env.FAN_API_URL || "https://api.fanvue.com", vault) {
   async function call(path, init = {}) {
     // 12 Nov 2026: a backlog of parallel jobs hit Fanvue's rate limit (429) and the replies were lost. Wait and retry,
     // at most ~35 s in all, because a tool call times out after about a minute.
@@ -258,8 +258,9 @@ export function createApi(token, base = process.env.FAN_API_URL || "https://api.
     async getFanInsights(fanUuid) {
       return (await call(`/insights/fans/${fanUuid}`)).json();
     },
-    listFolders: () => once("folders", () => pages("/vault/folders", 4)),
-    listFolderMedia: (folder) => once(`media:${folder}`, () => pages(`/vault/folders/${encodeURIComponent(folder)}/media`, 6)),
+    // `vault` is the Worker's saved copy (see vault.mjs); a folder it does not hold is read live.
+    listFolders: () => once("folders", async () => vault?.folders ?? pages("/vault/folders", 4)),
+    listFolderMedia: (folder) => once(`media:${folder}`, async () => vault?.media?.[folder] ?? pages(`/vault/folders/${encodeURIComponent(folder)}/media`, 6)),
     /** Media in every post, scheduled and unpublished ones included. */
     async listPostedMedia() {
       const posts = await pages("/posts?includeUnpublished=true", 20);

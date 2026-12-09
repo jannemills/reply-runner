@@ -3,6 +3,7 @@
 // unanswered), who supports the account, and it keeps the custom list of answered fans complete.
 // Never print ids or errors: this log is public.
 import { createApi } from "./fan/api.mjs";
+import { readVault } from "./fan/vault.mjs";
 import { ignoreLiftDue, joinedAt, justJoined, needsReply, newestPersonal, researchNeedsReply, withIgnoreLift } from "./fan/chat.mjs";
 
 const IGNORE_LIFT_HOURS = 72;
@@ -204,5 +205,17 @@ if (res.status === 404) {
 
   const posted = await fetch(`${WORKER_URL}/sweep`, { method: "POST", headers, body: JSON.stringify(result) });
   console.log(`sweep posted: ${posted.status}, ${result.candidates?.length ?? 0} waiting, ${result.listed ?? 0} listed, ${result.online?.length ?? 0} online`);
+  if (ctx.vaultDue) await refreshVault(api);
+  }
+}
+
+// The saved vault list is rebuilt last, after the waiting fans are already reported.
+async function refreshVault(api) {
+  try {
+    const vault = await readVault(api);
+    const posted = await fetch(`${WORKER_URL}/vault`, { method: "POST", headers, body: JSON.stringify(vault) });
+    console.log(`vault posted: ${posted.status}, ${vault.folders.length} folders`);
+  } catch (err) {
+    console.log(`vault not read: ${err.status ?? "failed"}`);
   }
 }
