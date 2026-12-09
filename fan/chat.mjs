@@ -90,8 +90,8 @@ function ownLine(m, now) {
   const price = cents != null ? ` $${cents / 100}` : "";
   const mins = now ? Math.max(0, Math.round((now - Date.parse(m.sentAt)) / 60_000)) : null;
   const age = mins == null ? "" : mins < 120 ? `, sent ${mins} min ago` : mins < 2880 ? `, sent ${Math.round(mins / 60)} h ago` : `, sent ${Math.round(mins / 1440)} days ago`;
-  // Owner, 8 Dec 2026: the new-follower and new-subscriber automation carries a free nude photo; the model must know he has it.
-  const media = !m.pricing ? (WELCOME.test(String(m.type ?? "")) ? "[free welcome photo of you, nude]" : "[slika]") : m.purchasedAt ? `[paid photo${price}, he bought it]` : `[paid photo${price}, not opened${age}]`;
+  // Owner, 8 Dec 2026: the new-follower and new-subscriber automation carries a free photo; the model must know he has it (10 Dec 2026: the new welcome photos are not nude, so none is claimed).
+  const media = !m.pricing ? (WELCOME.test(String(m.type ?? "")) ? "[free welcome photo of you]" : "[slika]") : m.purchasedAt ? `[paid photo${price}, he bought it]` : `[paid photo${price}, not opened${age}]`;
   return m.text ? `${m.text} ${media}` : media;
 }
 
