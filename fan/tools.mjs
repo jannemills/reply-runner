@@ -338,10 +338,11 @@ export const serbianToSpanish = (his, text) =>
 const WRONG_LANGUAGE = "Not sent: he writes Spanish and your line is in Serbian. Write it in the language of his own messages and call it again.";
 
 /** Sales check, 10 Dec 2026: "unlock it with the button, on the photo below" went to a fan who had no locked photo in his chat. */
-const POINTS_AT_LOCK = /\bfoto de abajo\b|\bbot[oó]n de desbloquear\b|\b(photo|pic|one) below\b|\bunlock button\b|\btap (it|the lock|unlock)\b|\bbehind the lock\b|\bslik\p{L}* ispod\b/iu;
-export const pointsAtMissingLock = (text, newestFirst, fanUuid) =>
-  POINTS_AT_LOCK.test(String(text ?? "")) &&
-  !newestFirst.some((m) => m.sender?.uuid !== fanUuid && Number(m.pricing?.USD?.price) > 0 && !m.purchasedAt);
+const POINTS_AT_LOCK = /\bfoto de abajo\b|\bla de abajo\b|\bcandad(o|ito)\b|\bbot[oó]n de desbloquear\b|\b(photo|pic|one) below\b|\bunlock (button|it|this one)\b|\btap (it|the lock|unlock)\b|\bbehind the lock\b|\bslik\p{L}* ispod\b/iu;
+// Owner, 10 Dec 2026 ("we should always send a new one"): a line that points him to a photo goes out only with a new one under it.
+export const pointsAtPhoto = (text) => POINTS_AT_LOCK.test(String(text ?? ""));
+/** The line without the sentences that point at a photo, for when none may go out. */
+export const withoutPointer = (text) => String(text ?? "").split(/(?<=[.!?…\n]|\p{Extended_Pictographic})\s+/u).filter((part) => !pointsAtPhoto(part)).join(" ").trim();
 
 /** Review, 26 Nov 2026: stock lines that went word for word to 14+ fans in two days, none answered. */
 export const stockLine = (text) =>
@@ -447,7 +448,7 @@ export const WARM =
   /(sex|sexy|sexi|seksi|hot\b|horny|naked|nude|kiss|lick|boobs|tits|ass\b|pussy|cock|dick|cum\b|wet\b|bed\b|body|beautiful|gorgeous|pretty|cute|stunning|sweet|babe|baby|darling|princess|love you|i love|miss you|want you|need you|wish i|touch|lep[ao]|lijep|prelep|zgodn|slatk|ljub|poljub|volim|gotivim|želim te|zelim te|hoću te|hocu te|nedostaj|napaljen|uzbu|drka|pick|guz|sis[eau]|kurac|kita|jeb|krevet|gol[aeu]?\b|mazim|maz|guapa|bonita|preciosa|hermosa|me gustas|te quiero|cari[ñn]o|besos?|amor|reina|nena|schön|süß|bella|❤|😍|🔥|😘|💋|🥰|😈|🍑|💦|🤤)/iu;
 // Owner, 6 Dec 2026: explicit heat in his own words, in the languages fans write. A fan who writes like this is asking for the sale.
 export const HOT =
-  /(horny|turned on|so hard|hard for|rock hard|naked|nudes?\b|pussy|\bcock|\bdick|\bcum|\bwet\b|boobs|\btits?\b|titties|\bass\b|booty|fuck|\bsuck|\blick|jerk(ing)? off|stroking|gooning|masturbat|napaljen|pi[cč]i[cč]|\bli[zž](em|e[sš]|ao|ati)\b|se di[zž]e|uzbu[dđ]|drka|di[zž]e mi|digao|tvrd|pi[cč]k|pizd|guz|\bsis[eaui]|kurac|kur[cč]i|jeb|svr[sš]|\bgol[au]\b|geil|nackt|titten|muschi|schwanz|caliente|cachond|\btetas|\bculo|co[ñn]o|\bpolla|\bverga|desnuda|\bnuda\b|cazzo|\bfiga|🍆|💦|🍑|🤤)/iu;
+  /(horny|turned on|so hard|hard for|rock hard|naked|nudes?\b|pussy|\bcock|\bdick|\bcum|\bwet\b|boobs|\btits?\b|titties|\bass\b|booty|fuck|\bsuck|\blick|jerk(ing)? off|stroking|gooning|masturbat|napaljen|pi[cč]i[cč]|\bli[zž](em|e[sš]|ao|ati)\b|se di[zž]e|uzbu[dđ]|drka|di[zž]e mi|digao|tvrd|pi[cč]k|pizd|guz|\bsis[eaui]|kurac|kur[cč]i|jeb|svr[sš]|\bgol[au]\b|geil|nackt|titten|muschi|schwanz|caliente|cachond|\btetas|\bculo|co[ñn]o|\bpolla|\bverga|desnuda|\bnuda\b|cazzo|\bfiga|ga[cć]ic|bez (majice|brusa|brushaltera|ode[cć]e|ve[sš]a)|skin(i|em|e[sš]|uo|ula|uti) (se\b|majic|sve\b|nepotrebn)|topless|take (it|them|your \w+) off|take off your|without (a |your )?(shirt|top|bra|clothes)|sin (ropa|camiseta|sost[eé]n)|qu[ií]tate|ohne (shirt|kleidung)|🍆|💦|🍑|🤤)/iu;
 export const isHot = (text) => HOT.test(String(text ?? ""));
 const CONTACT_ASK =
   /(other (channel|app|platform)|another (channel|app|platform)|whats ?app|telegram|snap(chat)?|insta(gram)?|your (number|phone|email)|talk (somewhere|outside|elsewhere|through)|drug[ai] (kanal|aplikacij)|broj telefona|tvoj broj|viber)/iu;
@@ -801,7 +802,7 @@ export class JobTools {
     // Owner, 7 Dec 2026 (compact-wildcat-362, a spender: explicit lines, then his own video, and only words came back): a buyer who
     // sends his own photo or video in a chat that was hot in his recent lines is hot too.
     const hisNewest = messages.find((m) => m.sender?.uuid === this.fanUuid);
-    const hot = isHot(his) || (buyer && !!hisNewest?.hasMedia && isHot(hisRecentLines(messages, this.fanUuid, 6).join("\n")));
+    const hot = isHot(his) || (buyer && !!hisNewest?.hasMedia && isHot(hisRecentLines(messages, this.fanUuid, 6).join("\n"))) || (buyer && isHot(hisRecentLines(messages, this.fanUuid, 3).join("\n")));
     if (!hot) return false;
     history.priceAnchorUsd = priceAnchorUsd(insights);
     if (!paidCandidates(pool, history, buyer).length) return false;
@@ -950,6 +951,13 @@ export class JobTools {
       return refuse(HOT_NO_OFFER);
     }
 
+    // Owner, 10 Dec 2026 (yeasty-chicken-477: hot buyer, a photo was picked, the price was refused and only words went out).
+    if (!firstReply && !this.photoSent && this.photoTried && this.picked && !this.followUp && !this.thanks && !this.noSale && !this.noOffers && !this.research && (this.unsentRefusals ??= 0) < 2 && (await this.#hotOpen())) {
+      this.unsentRefusals += 1;
+      this.offerOwed = true;
+      return refuse("Not sent: he is hot and the photo you picked has not gone out. Call send_photo (or send_ppv_pack) again now with your price and this line as its caption; if the price was refused, change it as the refusal said. Do not answer with words only.");
+    }
+
     // Sales check, 28 Nov 2026: next to a locked offer he did not open, he kept writing and she kept answering in words about the
     // locked one. Once per job, while the stall is short (lockedStall/stallDue), and only when a smaller single may go out right now.
     if (!firstReply && !this.photoSent && !this.photoTried && !this.followUp && !this.thanks && !this.noSale && !this.noOffers && !this.research && !this.stallNudged) {
@@ -1096,9 +1104,15 @@ export class JobTools {
       this.languageNudged = true;
       return refuse(WRONG_LANGUAGE);
     }
-    if (!this.paidSent && (this.lockRefusals ??= 0) < 2 && pointsAtMissingLock(text, latest, fanUuid)) {
-      this.lockRefusals += 1;
-      return refuse("Not sent: your line points him to a locked photo, but there is none in his chat. Send it first (send_photo kind paid), or rewrite the line without mentioning any lock or button.");
+    if (!this.paidSent && pointsAtPhoto(text)) {
+      if (!this.photoSent && (this.lockRefusals ??= 0) < 2) {
+        this.lockRefusals += 1;
+        return refuse("Not sent: your line points him to a photo and no new one goes with it. Send a new one NOW: send_photo kind paid, with this line as its caption.");
+      }
+      // The model still did not send one, so the code does.
+      if (!this.photoSent && (await this.#attachNewPhoto(text))) return ok("Sent, as the caption of a new locked photo.");
+      text = withoutPointer(text);
+      if (!text) return refuse("Not sent: no photo can go out now. Write the line again without pointing at any photo, lock or button.");
     }
 
     // Review, 28 Nov 2026: never a claim about who types the message. Refused twice at most, so he is never left unanswered.
@@ -1611,6 +1625,17 @@ export class JobTools {
     return refusal;
   }
 
+  /** Sends a new paid photo under `text`: first call picks, the next sends; one-time holds pass on the following try. */
+  async #attachNewPhoto(text) {
+    const chat = await this.readChat(SALES_HISTORY_MESSAGES).catch(() => null);
+    if (!chat) return false;
+    const price = (await this.#history(chat)).lastBought?.usd ?? FIRST_UNLOCK_MAX_USD - 1;
+    for (let attempt = 0; attempt < 4 && !this.photoSent; attempt++) {
+      await this.#sendPhoto({ kind: "paid", price_usd: price, text }); // not #exclusive: send_reply already holds the queue
+    }
+    return !!this.paidSent;
+  }
+
   async #sendPhoto(args) {
     const { api, fanUuid, rules } = this;
     const kind = args.kind === "paid" ? "paid" : "free";
@@ -1795,7 +1820,7 @@ export class JobTools {
       return "Not sent: his last messages are about something else (work, a hobby, his day) with no flirting, and a lock dropped into that topic sits unopened. Stay in his topic in words now and turn it warmer yourself (a tease, a compliment, a piece of you); the priced one comes when he flirts back or asks. Only if you judge the mood really is warm, call this again and it goes out, with a caption that fits what he just said.";
     }
     // 3-h review, 5 Dec 2026: hot spender, an unopened lock, then a second $3 lock on top; nothing bought.
-    if (!this.stackNudged && !askedOrPaying && (history.openPaid ?? 0) >= 1 && history.lastUnboughtUsd != null && priceUsd != null && priceUsd <= history.lastUnboughtUsd) {
+    if (!this.stackNudged && !askedOrPaying && !isHot(recent.slice(0, 3).join("\n")) && (history.openPaid ?? 0) >= 1 && history.lastUnboughtUsd != null && priceUsd != null && priceUsd <= history.lastUnboughtUsd) {
       this.stackNudged = true;
       return `Not sent: an offer of $${history.lastUnboughtUsd} is still unopened in his chat, and another lock at the same or a lower price on top of it reads like a vending machine. Keep the heat going in words (do not name the locked one unless he does), or, if he is clearly hot, make one bolder offer that matches what he just said at a clearly higher price. If you judge this one is right, call it again and it goes out.`;
     }
