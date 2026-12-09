@@ -410,7 +410,18 @@ export function postBuyInterview(messages, fanUuid, now, text) {
  * $25 photos within minutes. Serbian in Latin and Cyrillic, and English.
  */
 export const asksForPhoto = (text) =>
-  /(show me|send me|let me see|wanna see|want to see|see (more|your|all)|your (body|face|lips|ass|boobs|tits|pics?|photos?)|whole body|pics?\b|photos?\b|phots|picture|nudes?|selfie|gift for it|slik|sli[cč]ic|сличиц|fotk|posalji|pošalji|pokazi|pokaži|da te vidim|vidim te|da (ih |je )?vidim (te|tvoj|tvoje|tvoju|oci|oči|sise|guz|samo)|obecala si|obećala si|golisav|golu|голу|обећала си|tvoje telo|telo tvoje|слик|пошаљи|покажи|да те видим|да видим)/iu.test(text ?? "");
+  /(show me|send me|let me see|lemme see|(can|could|may) i see\b|\bsee (u|ya|you) (rn|right now|now)\b|\bsend (it|one|them|that|more|a pic)\b|\bshow (it|yourself|urself)\b|wanna see|want to see|see (more|your|all)|your (body|face|lips|ass|boobs|tits|pics?|photos?)|whole body|pics?\b|photos?\b|phots|picture|nudes?|selfie|gift for it|slik|sli[cč]ic|сличиц|fotk|posalji|pošalji|pokazi|pokaži|da te vidim|vidim te|da (ih |je )?vidim (te|tvoj|tvoje|tvoju|oci|oči|sise|guz|samo)|obecala si|obećala si|golisav|golu|голу|обећала си|tvoje telo|telo tvoje|слик|пошаљи|покажи|да те видим|да видим)/iu.test(text ?? "");
+
+// varying-starfish-79, 9 Dec 2026: she teased "this one is yours if you want it", he said "Yes please" and then "send it pls", and
+// the new-fan lock guard read that as "asked for nothing" three times until he left. A yes to her own photo tease is his ask.
+const HER_TEASE = /(yours|for you|want (to see|it|one|a peek)|wanna see|show you|send (you|it)|a peek|sneak|see me|picture|photo|\bpics?\b|slik|fotk)/iu;
+const SAYS_YES = /^\W*(yes+|yeah|yep|yup|ya+|sure|ok(ay)?|please|pls|plz|of course|absolutely|do it|go (on|ahead)|send( it)?|i want( it)?|i do|da\b|može|moze|hoću|hocu|naravno)/iu;
+/** Newest first: her newest own words teased a photo (none attached) and he answered yes. */
+export const acceptsHerTease = (newestFirst, fanUuid) => {
+  const i = newestFirst.findIndex((m) => m.sender?.uuid !== fanUuid && !isAutomatedOrBroadcast(m));
+  if (i <= 0 || newestFirst[i].hasMedia || !HER_TEASE.test(newestFirst[i].text ?? "")) return false;
+  return newestFirst.slice(0, i).some((m) => m.sender?.uuid === fanUuid && SAYS_YES.test(m.text ?? ""));
+};
 
 // 3-h review, 5 Dec 2026: locks went out as the answer to plain talk (a PC build, his charity work, a request to change channel).
 // Signs that his recent lines carry flirting or heat; with none of them the priced step is judged once more before it goes.
@@ -709,7 +720,7 @@ export class JobTools {
   /** True when his newest messages ask to see her and at least one unseen photo is left for him. */
   async #photoAskOpen() {
     const messages = await this.readChat(SALES_HISTORY_MESSAGES).catch(() => null);
-    if (!messages || !asksForPhoto(newFanMessages(messages, this.fanUuid))) return false;
+    if (!messages || !(asksForPhoto(newFanMessages(messages, this.fanUuid)) || acceptsHerTease(messages, this.fanUuid))) return false;
     const pool = await this.#getPool();
     if (!pool) return false;
     const history = await this.#history(messages);
@@ -1159,7 +1170,7 @@ export class JobTools {
     history.stallStep = Boolean(this.stallNudged); // after the stall nudge, one smaller single may go inside the unbought gap
     history.thanks = this.thanks;
     history.payIntent = raisesPaying(newFanMessages(messages, this.fanUuid));
-    history.photoAsk = asksForPhoto(newFanMessages(messages, this.fanUuid)); // review, 28 Nov 2026: his ask keeps a chatting fan sellable past three locks
+    history.photoAsk = asksForPhoto(newFanMessages(messages, this.fanUuid)) || acceptsHerTease(messages, this.fanUuid); // review, 28 Nov 2026: his ask keeps a chatting fan sellable past three locks
     history.freeDayLimit = this.vip ? VIP_FREE_PER_DAY : FREE_PER_DAY;
     const ever = await this.#everSentMedia();
     // A locked photo he never bought can be offered again as paid (owner, 26 Nov 2026), never free; salesHistory keeps the last 24 h blocked.
