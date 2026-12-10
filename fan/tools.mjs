@@ -84,6 +84,7 @@ export const TOOLS = [
         price_usd: { type: "integer", minimum: 3, description: "Only for kind paid, on the second call, after you saw the picked photo. No upper limit: the most you judge he will pay for exactly that photo." },
         nude: { type: "boolean", description: "True only if the chat already promised him a nude." },
         wants: { type: "array", maxItems: 3, items: { type: "string" }, description: "What he asked to see, as one to three plain English keywords (for example \"ass\", \"breasts\", \"face\", \"wet\", \"lingerie\", \"legs\", \"kitchen\"). Leave out when he asked for nothing specific." },
+        his_ask: { type: "string", description: "Only for kind paid to a fan who never paid: if he asked to see you, said yes to your tease or got hot in words the system missed, copy those exact words of his here. Leave out when he is only chatting." },
       },
       required: ["kind", "text"],
       additionalProperties: false,
@@ -299,6 +300,24 @@ const EARLY_PAID =
   "reads like a vending machine and nobody bought one. Connect first: answer him in your own words, with one piece of you and something easy for him to answer. " +
   "The moment he asks to see you, talks about paying or gets hot, the small first unlock goes out in that reply. " +
   "Judge him yourself from his own words, not from a word list: if he wants to see you or is hot in any way he says it (\"can I see you\", \"send it\", a yes to your tease, a dirty line, \"good girl\", 😏🔥), call send_photo again now and it goes out, a never-paid fan's first unlock at $3-5, with a caption that answers him. Never tease a photo again without sending it.";
+// Owner, 10 Dec 2026 (newcomer funnel, 215 fans since 1 Dec): an offer after a light fan's 3rd-4th message ended 15 of 16 such chats,
+// and the three newcomers who bought had each written 16-18 messages first. A never-paid fan who only makes small talk (no ask, no
+// paying talk, no heat, no yes to her tease) gets no paid photo until he has written LIGHT_FAN_MIN_MESSAGES messages AND answered a
+// free photo of hers in words. Hot fans and fans who ask are sold to as before.
+export const LIGHT_FAN_MIN_MESSAGES = 8;
+/** True while a light fan is not invested yet: under 8 messages, or no message of his after one of her free photos. */
+export const lightFanTooEarly = (his, herFreePhotos, hisMsgs) => {
+  if (his < LIGHT_FAN_MIN_MESSAGES) return true;
+  const firstFree = Math.min(...herFreePhotos.map((m) => Date.parse(m.sentAt) || Infinity));
+  return !hisMsgs.some((m) => (Date.parse(m.sentAt) || 0) > firstFree);
+};
+const LIGHT_FAN_WAIT =
+  "Not sent: he is a light fan who has never paid, and he is only chatting (no ask to see you, no paying talk, no heat). Offers this early " +
+  "ended almost every light chat; the newcomers who bought had written 16-18 messages first. Make him invested: answer him in your own words, " +
+  `give him a piece of you and something easy to answer. His paid step waits until he has written ${LIGHT_FAN_MIN_MESSAGES} messages and has ` +
+  "reacted to a free photo of yours; if he has had none, a free photo with a playful line (send_photo kind free) is your next move when it fits. " +
+  "The moment he asks to see you, talks about paying, says yes to your tease or gets hot, the small first unlock goes out in that reply: " +
+  "if he did that in words the system missed, call send_photo again with his exact words in his_ask and it goes out.";
 // Owner, 6 Dec 2026: a first offer to a fan who never paid is $3-5. In three days nine first offers of $6-9 went to new fans within
 // minutes and none was bought; the $3 one was bought in 90 seconds and its buyer took the next step. The price climbs after his first buy.
 const FIRST_UNLOCK_MAX_USD = 5;
@@ -741,17 +760,31 @@ export class JobTools {
    * written two messages or fewer and no free photo of hers has gone out: the free teaser comes first, the price on his next ask.
    */
   async #tooEarlyForPaid() {
-    if (this.vip || this.thanks || this.research) return false;
+    if (this.vip || this.thanks || this.research) return null;
     this.earlyPaidKnown ??= this.readChat(SALES_HISTORY_MESSAGES)
-      .then((chat) => {
-        const his = chat.filter((m) => m.sender?.uuid === this.fanUuid).length;
-        const herFree = chat.some((m) => m.sender?.uuid !== this.fanUuid && !isAutomatedOrBroadcast(m) && m.hasMedia && !m.pricing);
+      .then(async (chat) => {
+        const hisMsgs = chat.filter((m) => m.sender?.uuid === this.fanUuid);
+        const his = hisMsgs.length;
+        const herFreePhotos = chat.filter((m) => m.sender?.uuid !== this.fanUuid && !isAutomatedOrBroadcast(m) && m.hasMedia && !m.pricing);
         // Owner, 6 Dec 2026: a fan who asked, brought up paying or is hot is sold to from her second reply on.
-        const hisText = chat.filter((m) => m.sender?.uuid === this.fanUuid && m.text).map((m) => m.text).join("\n");
-        return his <= 2 && !herFree && !asksForPhoto(hisText) && !raisesPaying(hisText) && !isHot(hisText);
+        const hisText = hisMsgs.filter((m) => m.text).map((m) => m.text).join("\n");
+        if (asksForPhoto(hisText) || raisesPaying(hisText) || isHot(hisText) || acceptsHerTease(chat, this.fanUuid)) return null;
+        if (his <= 2 && !herFreePhotos.length) return "early";
+        return lightFanTooEarly(his, herFreePhotos, hisMsgs) &&
+          isFirstBuyer(await this.api.getFanInsights(this.fanUuid).catch(() => null), { bought: 0 }, this.vip)
+          ? "light"
+          : null;
       })
-      .catch(() => false);
+      .catch(() => null);
     return this.earlyPaidKnown;
+  }
+
+  /** The model's quote of his ask (his_ask) counts only if those words are really in his recent messages. */
+  async #quotesHisAsk(quote) {
+    const q = String(quote ?? "").toLowerCase().replace(/\s+/g, " ").trim();
+    if (q.length < 3) return false;
+    const chat = await this.readChat(SALES_HISTORY_MESSAGES).catch(() => []);
+    return hisRecentLines(chat, this.fanUuid, 6).some((l) => String(l).toLowerCase().replace(/\s+/g, " ").includes(q));
   }
 
   async #firstReply() {
@@ -1678,9 +1711,14 @@ export class JobTools {
     if (this.noOffers && kind === "paid") return refuse("He asked you not to sell to him: no paid photo. Stop here.");
     if (this.thanks && kind === "paid") return refuse("No paid photo in a thank-you for his tip: the next offer waits until he flirts again. Stop here.");
     // Owner, 10 Dec 2026: held once, like the 10-minute rule: the model judges whether he asked or is hot in his own words.
-    if (kind === "paid" && !this.earlyPaidNudged && (await this.#tooEarlyForPaid())) {
-      this.earlyPaidNudged = true;
-      return refuse(EARLY_PAID);
+    if (kind === "paid") {
+      const early = await this.#tooEarlyForPaid();
+      // Owner, 10 Dec 2026 (newcomer funnel): the light-fan wait is a wall, not a nudge; the 2-message rule stays held once.
+      if (early === "light" && !(await this.#quotesHisAsk(args.his_ask))) return refuse(LIGHT_FAN_WAIT);
+      if (early === "early" && !this.earlyPaidNudged) {
+        this.earlyPaidNudged = true;
+        return refuse(EARLY_PAID);
+      }
     }
     const priceUsd = args.price_usd === undefined ? undefined : Number(args.price_usd);
     if (isHandedOver(await api.getNotes(fanUuid), this.now())) return refuse("This chat is with a person. Stop here.");
