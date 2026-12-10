@@ -48,6 +48,9 @@ export const VIP_FREE_PER_DAY = 8;
 //   something, and from UNBOUGHT_HARD_STOP on only when he brings up paying.
 export const MAX_UNBOUGHT_LIVE_RUN = 3;
 export const UNBOUGHT_HARD_STOP = 5;
+/** No new paid offer will pass for him now: five unopened locks in a row and he has not brought up paying. Nothing may ask for one then. */
+export const hardStopped = (h, now) =>
+  !h.payIntent && (h.unboughtRun ?? 0) >= UNBOUGHT_HARD_STOP && Boolean(h.lastPaidAt) && now - h.lastPaidAt < UNBOUGHT_PAUSE_HOURS * 3600_000;
 // - fans on "ignore" subscribed again, wrote within minutes and got no answer. A new subscription or follow is a fresh start for this long.
 export const RETRY_AFTER_JOIN_DAYS = 3;
 

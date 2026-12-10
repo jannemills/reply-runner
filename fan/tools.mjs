@@ -28,7 +28,7 @@ import { replacementDue, withReplacement, ignoreLiftDue,
 } from "./chat.mjs";
 import { withTypo } from "./typo.mjs";
 import { MAX_VOICE_WORDS, speak, spokenText, voiceName, wordCount } from "./voice.mjs";
-import { JUDGE_FIRST, lockNag, LEVEL_WORDS, askCovered, cleanWants, poolShows, saysBusy, RETRY_AFTER_JOIN_DAYS, FREE_PER_DAY, VIP_FREE_PER_DAY, isSelfieFolder, packRefusal, buildPool, poolForFan, isFirstBuyer, freeTalkRun, sincePaidRun, lockedStall, stallDue, priceAnswers, poolItem, MAX_FREE_STREAK, VIP_MAX_FREE_STREAK, FREE_PER_HOUR, VIP_FREE_PER_HOUR, notBuyingRefusal, paidCandidates, photoRefusal, priceAnchorUsd, pickSet, pickPhoto, profileText,salesHistory, turnsAwayMoney, sendsHimAway, saysGoodbye, raisesPaying, saysCannotPay, begsFreeUnlock, explainsUnlock, unlockExplanations, mentionsTip, tipInvites, hasTipped } from "./sales.mjs";
+import { JUDGE_FIRST, lockNag, LEVEL_WORDS, askCovered, cleanWants, poolShows, saysBusy, RETRY_AFTER_JOIN_DAYS, FREE_PER_DAY, VIP_FREE_PER_DAY, isSelfieFolder, packRefusal, hardStopped, buildPool, poolForFan, isFirstBuyer, freeTalkRun, sincePaidRun, lockedStall, stallDue, priceAnswers, poolItem, MAX_FREE_STREAK, VIP_MAX_FREE_STREAK, FREE_PER_HOUR, VIP_FREE_PER_HOUR, notBuyingRefusal, paidCandidates, photoRefusal, priceAnchorUsd, pickSet, pickPhoto, profileText,salesHistory, turnsAwayMoney, sendsHimAway, saysGoodbye, raisesPaying, saysCannotPay, begsFreeUnlock, explainsUnlock, unlockExplanations, mentionsTip, tipInvites, hasTipped } from "./sales.mjs";
 
 const none = { type: "object", properties: {}, additionalProperties: false };
 
@@ -750,6 +750,8 @@ export class JobTools {
     if (this.followUp || this.thanks || this.noSale || this.noOffers || this.research) return "";
     if (await this.#firstReply()) return "";
     const lines = [];
+    const sofar = await this.readChat(SALES_HISTORY_MESSAGES).catch(() => null);
+    if (sofar && hardStopped(await this.#history(sofar), this.now())) return "";
     if (await this.#photoAskOpen()) lines.push("He asked to see you and there are photos for him: answer his ask with a photo (send_photo or send_ppv_pack, your words as its caption), called before any send_reply.");
     else if (await this.#hotOpen()) lines.push("He is hot right now: give him a priced step in this reply. Call send_photo kind paid first, before any send_reply, with a few words answering him as its caption (a fan who never paid: one single at $3-5; a buyer: at or above his level). Words only if he is sad, cannot pay or is leaving.");
     else if (!this.vip) {
@@ -998,7 +1000,7 @@ export class JobTools {
       const chat = await this.readChat(SALES_HISTORY_MESSAGES).catch(() => null);
       if (chat && freeTalkRun(chat, this.fanUuid) >= limit) {
         const history = await this.#history(chat);
-        if (isFirstBuyer(await api.getFanInsights(fanUuid).catch(() => null), history, this.vip)) {
+        if (!hardStopped(history, this.now()) && isFirstBuyer(await api.getFanInsights(fanUuid).catch(() => null), history, this.vip)) {
           this.freeTalkNudged = true;
         this.offerOwed = true;
           return refuse(
