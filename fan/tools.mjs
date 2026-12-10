@@ -702,6 +702,8 @@ export class JobTools {
         return ok("Marked.");
       case "stop_chat":
         this.stopped = true;
+        // Owner, 10 Dec 2026: a fan under 18 goes on "ignore" at once; the sweep adds him again if this call fails.
+        if (this.ignoreListUuid) await this.api.addToList(this.ignoreListUuid, [this.fanUuid]).catch(() => {});
         return ok("Chat stopped.");
       case "stop_non_buyer": {
         if (this.replied || this.photoSent || this.momentSent) return refuse("You already sent him something in this turn. Keep answering for now.");

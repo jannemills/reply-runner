@@ -159,6 +159,17 @@ if (res.status === 404) {
     result.error ??= `list sync: ${err.status ?? "failed"}`;
   }
 
+  // Owner, 10 Dec 2026: every fan stopped as under 18 is on "ignore", those stopped before this rule too.
+  try {
+    if (allFans && ctx.ignoreListUuid) {
+      const underage = new Set(ctx.underage ?? []);
+      const missing = allFans.filter((f) => underage.has(f.uuid) && !f.lists.includes(ctx.ignoreListUuid)).map((f) => f.uuid);
+      if (missing.length) await api.addToList(ctx.ignoreListUuid, missing);
+    }
+  } catch (err) {
+    result.error ??= `underage list: ${err.status ?? "failed"}`;
+  }
+
   // Owner, 28 Nov 2026: everyone who joins through a tracked link is kept in that link's custom list (fv-17).
   try {
     if (allFans) {
