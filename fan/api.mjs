@@ -110,6 +110,22 @@ export function createApi(token, base = process.env.FAN_API_URL || "https://api.
     async fanLists(userUuid) {
       return ((await rowOf(userUuid))?.customLists ?? []).map((l) => l.uuid);
     },
+    /**
+     * Media uuids she shared with him, from the chat's media list. It keeps photos of messages deleted since, which the message
+     * list leaves out (10 Dec 2026). The newest 200 items are enough on top of the messages.
+     */
+    async sharedMedia(fanUuid) {
+      const uuids = [];
+      let cursor;
+      for (let page = 0; page < 4; page++) {
+        const next = cursor ? `&cursor=${encodeURIComponent(cursor)}` : "";
+        const body = await (await call(`/chats/${fanUuid}/media?limit=${PAGE_SIZE}${next}`)).json();
+        uuids.push(...body.data.filter((m) => m.ownerUuid !== fanUuid).map((m) => m.uuid));
+        cursor = body.nextCursor;
+        if (!cursor) break;
+      }
+      return uuids;
+    },
     /** One page, newest first. Pass the oldest uuid seen so far to get the page before it. */
     async fetchMessages(fanUuid, before) {
       const anchor = before ? `&beforeMessageUuid=${before}` : "";

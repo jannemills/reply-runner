@@ -1299,13 +1299,19 @@ export class JobTools {
    * Owner, 13 Nov 2026: the same photo never goes to the same fan twice.
    */
   #everSentMedia() {
-    this.#everSent ??= this.readChat(EVER_SENT_MESSAGES)
-      .then((messages) => {
+    this.#everSent ??= Promise.all([
+      this.readChat(EVER_SENT_MESSAGES),
+      // Photos of deleted messages count too; a failed read leaves the messages alone to decide.
+      Promise.resolve()
+        .then(() => this.api.sharedMedia(this.fanUuid))
+        .catch((err) => (console.log(`chat media read failed: ${err.status ?? "no api"}`), [])),
+    ])
+      .then(([messages, shared]) => {
         const hers = messages.filter((m) => m.sender.uuid !== this.fanUuid);
         // Owner, 26 Nov 2026: a paid photo he never bought was never unlocked: "locked" (not seen) unless he got it some other way.
         const open = new Set(hers.flatMap((m) => (m.pricing && !m.purchasedAt ? (m.mediaPreviewUuid ? [m.mediaPreviewUuid] : []) : m.mediaUuids ?? [])));
         this.#locked = new Set(hers.flatMap((m) => (m.pricing && !m.purchasedAt ? m.mediaUuids ?? [] : [])).filter((u) => !open.has(u)));
-        return new Set(hers.flatMap((m) => m.mediaUuids ?? []));
+        return new Set([...hers.flatMap((m) => m.mediaUuids ?? []), ...shared]);
       })
       .catch(() => null);
     return this.#everSent;
@@ -1472,7 +1478,7 @@ export class JobTools {
     }
     const wrongLanguage3 = this.#languageRefusal(messages, text);
     if (wrongLanguage3) return refuse(wrongLanguage3);
-    // His lines of the last 30 minutes decide whether this selfie answers his own plain-selfie ask (instant-barracuda-457, 10 Dec 2026).
+    // His lines of the last 30 minutes decide whether this selfie answers his own plain-selfie ask (10 Dec 2026).
     const recentHis = messages
       .filter((m) => m.sender?.uuid === fanUuid && m.text && this.now() - Date.parse(m.sentAt ?? "") < 30 * 60_000)
       .map((m) => m.text)
