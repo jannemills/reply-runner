@@ -29,7 +29,7 @@ import { replacementDue, withReplacement, ignoreLiftDue,
 } from "./chat.mjs";
 import { withTypo } from "./typo.mjs";
 import { MAX_VOICE_WORDS, speak, spokenText, voiceName, wordCount } from "./voice.mjs";
-import { lockNag, LEVEL_WORDS, askCovered, cleanWants, poolShows, saysBusy, RETRY_AFTER_JOIN_DAYS, FREE_PER_DAY, VIP_FREE_PER_DAY, isSelfieFolder, packRefusal, buildPool, poolForFan, isFirstBuyer, freeTalkRun, sincePaidRun, lockedStall, stallDue, priceAnswers, poolItem, MAX_FREE_STREAK, VIP_MAX_FREE_STREAK, FREE_PER_HOUR, VIP_FREE_PER_HOUR, notBuyingRefusal, paidCandidates, photoRefusal, priceAnchorUsd, pickSet, pickPhoto, profileText,salesHistory, turnsAwayMoney, sendsHimAway, saysGoodbye, raisesPaying, saysCannotPay, begsFreeUnlock, explainsUnlock, unlockExplanations, mentionsTip, tipInvites, hasTipped } from "./sales.mjs";
+import { lockNag, LEVEL_WORDS, askCovered, cleanWants, poolShows, saysBusy, RETRY_AFTER_JOIN_DAYS, FREE_PER_DAY, VIP_FREE_PER_DAY, isSelfieFolder, packRefusal, buildPool, poolForFan, isFirstBuyer, freeTalkRun, sincePaidRun, lockedStall, stallDue, priceAnswers, poolItem, MAX_FREE_STREAK, VIP_MAX_FREE_STREAK, FREE_PER_HOUR, VIP_FREE_PER_HOUR, notBuyingRefusal, paidCandidates, photoRefusal, priceAnchorUsd, pickSet, pickPhoto, profileText,salesHistory, turnsAwayMoney, sendsHimAway, saysGoodbye, raisesPaying, saysCannotPay, begsFreeUnlock, explainsUnlock, unlockExplanations, mentionsTip, tipInvites, hasTipped, asksForSelfie } from "./sales.mjs";
 
 const none = { type: "object", properties: {}, additionalProperties: false };
 
@@ -1408,11 +1408,12 @@ export class JobTools {
    * is the everyday proof-of-her photo, and the folder is small.
    */
   /** Why a free photo (set or selfie) may not go out now, or null. The same caps as send_photo kind free; a thank-you always goes. */
-  async #freeRefusal(messages) {
+  async #freeRefusal(messages, { plainAsk = false } = {}) {
     if (this.thanks && !this.tipGift) return "No free photo after a purchase (owner, 3 Dec 2026). Stop here.";
     if (this.thanks) return null;
     const history = await this.#history(messages);
     history.freeStreakLimit = this.vip ? VIP_MAX_FREE_STREAK : MAX_FREE_STREAK;
+    history.plainAsk = plainAsk;
     const insights = await this.api.getFanInsights(this.fanUuid).catch(() => null);
     return photoRefusal("free", history, this.now(), 0, this.rules, isFirstBuyer(insights, history, this.vip));
   }
@@ -1436,7 +1437,12 @@ export class JobTools {
     }
     const wrongLanguage3 = this.#languageRefusal(messages, text);
     if (wrongLanguage3) return refuse(wrongLanguage3);
-    const freeWhy = await this.#freeRefusal(messages);
+    // His lines of the last 30 minutes decide whether this selfie answers his own plain-selfie ask (instant-barracuda-457, 10 Dec 2026).
+    const recentHis = messages
+      .filter((m) => m.sender?.uuid === fanUuid && m.text && this.now() - Date.parse(m.sentAt ?? "") < 30 * 60_000)
+      .map((m) => m.text)
+      .join("\n");
+    const freeWhy = await this.#freeRefusal(messages, { plainAsk: asksForSelfie(recentHis) });
     if (freeWhy) return refuse(`${freeWhy} No free selfie now.`);
     const folders = (await Promise.resolve().then(() => api.listFolders()).catch(() => null))?.filter((f) => isSelfieFolder(f.name));
     if (!folders) return refuse("The selfie folder could not be read this time. Answer in words.");

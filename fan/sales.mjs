@@ -213,6 +213,13 @@ export async function buildPool(api) {
   return { free: [...fresh, ...freeFrom(free).filter((p) => !freshIds.has(p.uuid))], ppv: ppvPool, vipExtra: [], ppvIds, sets, setIds };
 }
 
+/**
+ * He asks for a plain selfie, her face or how she looks (Serbian/Croatian in Latin and Cyrillic, and English): "jedan obican selfi",
+ * "napravi mi selfi da te vidim", "send a selfie", "show me your face". Not a bolder ask: that is the sale.
+ */
+export const asksForSelfie = (text) =>
+  /(selfi|selfie|селфи|сефли|\byour face\b|\bhow you look\b|tvoje lice|lice tvoje|kako izgleda[sš]|како изгледаш|tvoj[ue]? (fac|lic)|obi[cč]n[au]? slik|normaln[au]? slik|prirodn[au]? slik|\bnatural (pic|photo)|\bnormal (pic|photo))/iu.test(String(text ?? ""));
+
 /** The plain selfie folder(s), spelling of the owner's folder included. */
 export const isSelfieFolder = (name) => /^(selfies?|selife)$/i.test(String(name ?? "").trim());
 
@@ -420,7 +427,9 @@ export function photoRefusal(kind, h, now, priceUsd, rules, firstBuyer = false) 
   // fv-17 check, 28 Nov 2026: a $0 fan who asked for something free twice got only the locked offer and went quiet. One who never had a free
   // photo may get one next to the locked offer (owner, 26 Nov: two free, then paid); the 30-minute wait is for fans who already had free ones.
   const neverHadFree = firstBuyer && (h.freePhotos ?? 0) === 0;
-  if (kind === "free" && !h.thanks && !neverHadFree && (h.unboughtRun ?? 0) >= 1 && h.lastPaidAt && now - h.lastPaidAt < FREE_AFTER_UNBOUGHT_MINUTES * 60_000)
+  // instant-barracuda-457, 10 Dec 2026: he asked three times for "jedan obican selfi", the locked $4 offer refused send_selfie each time,
+  // the bot promised "dobices ga od mene" and the owner sent it by hand. A plain selfie ask (h.plainAsk) is never held by a locked offer.
+  if (kind === "free" && !h.thanks && !neverHadFree && !h.plainAsk && (h.unboughtRun ?? 0) >= 1 && h.lastPaidAt && now - h.lastPaidAt < FREE_AFTER_UNBOUGHT_MINUTES * 60_000)
     return `Your paid offer from ${Math.max(1, Math.round((now - h.lastPaidAt) / 60_000))} min ago is still locked. No free photo now: a free one next to it teaches him to wait. Answer what he said in words and mention the locked one only if he brings it up.`;
   if (kind === "free" && !h.thanks && (h.freeLastDay ?? 0) >= (h.freeDayLimit ?? FREE_PER_DAY))
     return `He has had ${h.freeLastDay} free photos in the last 24 hours. No more free ones today: free photos after every ask teach him to wait instead of unlocking. If he is warm, the next photo is a priced one that answers what he asked for; otherwise answer in words.`;
