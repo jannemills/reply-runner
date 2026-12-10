@@ -194,10 +194,10 @@ export const TOOLS = [
   {
     name: "stop_non_buyer",
     description:
-      "Stop answering him because you have tried everything and judge he will never buy. Sends nothing; the owner is told. He is answered again as soon as he pays anything. Refused if he ever bought content or tipped (a subscription alone does not count) and until he has had enough paid offers over enough days; the result says why. He then goes on the ignore list.",
+      "Stop answering him because you have tried everything and judge he will never buy. Sends nothing; the owner is told. He is answered again as soon as he pays anything. Refused if he ever bought content or tipped (a subscription alone does not count) and until he has had enough paid offers over enough days; the result says why. With asked_to_stop (he told her to stop writing or selling) there is no minimum of offers or days. He then goes on the ignore list.",
     inputSchema: {
       type: "object",
-      properties: { reason: { type: "string", description: "A few words on why, no chat text." } },
+      properties: { reason: { type: "string", description: "A few words on why, no chat text." }, asked_to_stop: { type: "boolean", description: "True only when he told her to stop writing or selling to him." } },
       required: ["reason"],
       additionalProperties: false,
     },
@@ -708,10 +708,10 @@ export class JobTools {
         const history = salesHistory(await this.readChat(SALES_HISTORY_MESSAGES), this.fanUuid, this.now(), this.rules);
         const insights = await this.api.getFanInsights(this.fanUuid).catch(() => null);
         const notesNow = await this.api.getNotes(this.fanUuid).catch(() => "");
-        const why = notBuyingRefusal(insights, history, this.now(), this.rules, { vip: this.vip, noSale: this.noSale || this.noOffers, followUp: this.followUp, payTrouble: hadPaymentTrouble(notesNow) });
+        const why = notBuyingRefusal(insights, history, this.now(), this.rules, { vip: this.vip, noSale: this.noSale || this.noOffers, followUp: this.followUp, payTrouble: hadPaymentTrouble(notesNow), toldToStop: args.asked_to_stop === true });
         if (why) return refuse(why);
         // Taken off "ignore" for one more try in the last days (he subscribed again): not straight back on it.
-        if (!ignoreLiftDue(notesNow, this.now(), RETRY_AFTER_JOIN_DAYS * 24 * 3600_000))
+        if (args.asked_to_stop !== true && !ignoreLiftDue(notesNow, this.now(), RETRY_AFTER_JOIN_DAYS * 24 * 3600_000))
           return refuse(`He was taken off the ignore list less than ${RETRY_AFTER_JOIN_DAYS} days ago for one more try. Give him that try: answer him warmly and make one small offer on a sign from him.`);
         this.notBuying = true;
         // Owner, 7 Nov 2026: a fan who keeps refusing to pay moves into the custom list "ignore".

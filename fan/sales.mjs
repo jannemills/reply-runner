@@ -443,12 +443,20 @@ export function photoRefusal(kind, h, now, priceUsd, rules, firstBuyer = false) 
   return null;
 }
 
+function spentRefusal(insights, h) {
+  const sources = Object.entries(insights.spending?.sources ?? {});
+  const spent = sources.filter(([k]) => k !== "subscription" && k !== "renewal").reduce((n, [, v]) => n + (v.netTotal ?? 0), 0);
+  return spent > 0 || h.bought > 0 ? "He has bought content or tipped before: never stop answering a fan who has spent money on you." : null;
+}
+
 /**
  * Owner, 6 Nov 2026: the replier may stop answering a fan it judges will never buy, but only after it really tried.
  * Why he may not be dropped yet, or null when he may. Hard limits only; whether he is a lost cause is the model's call.
  */
-export function notBuyingRefusal(insights, h, now, rules, { vip, noSale, followUp = false, payTrouble = false } = {}) {
+export function notBuyingRefusal(insights, h, now, rules, { vip, noSale, followUp = false, payTrouble = false, toldToStop = false } = {}) {
   if (vip) return "He is a VIP: never stop answering him.";
+  // Owner, 10 Dec 2026: a never-paid fan who told her to stop goes to "ignore" at once; only money he has spent protects him.
+  if (toldToStop) return !insights ? "Could not read what he has spent. Keep answering." : spentRefusal(insights, h);
   if (noSale) return "He may not be sold to right now, so you cannot judge whether he would buy. Keep answering.";
   // Review, 28 Nov 2026: fans were dropped right after "I'll send you something small", after saying their card fails, hours after
   // subscribing again, and after five offers that all came on one day.
@@ -458,9 +466,8 @@ export function notBuyingRefusal(insights, h, now, rules, { vip, noSale, followU
     return `He subscribed, followed or came back less than ${RETRY_AFTER_JOIN_DAYS} days ago. That is a fresh start: answer him and give him one clean try (warmth first, one small offer on a sign from him).`;  if (!insights) return "Could not read what he has spent. Keep answering.";
   // Owner, 19 Nov 2026: "if the client refuses and we decide it's not a spender, we move him to ignore". A subscription (or its renewal) is not
   // buying content: only a fan who bought something else (a paid message, a tip) is protected from being stopped.
-  const sources = Object.entries(insights.spending?.sources ?? {});
-  const spent = sources.filter(([k]) => k !== "subscription" && k !== "renewal").reduce((n, [, v]) => n + (v.netTotal ?? 0), 0);
-  if (spent > 0 || h.bought > 0) return "He has bought content or tipped before: never stop answering a fan who has spent money on you.";
+  const protectedBySpend = spentRefusal(insights, h);
+  if (protectedBySpend) return protectedBySpend;
   const minOffers = rules.giveUpMinOffers ?? 3;
   if (h.paidPhotos < minOffers)
     return `He has had only ${h.paidPhotos} paid ${h.paidPhotos === 1 ? "offer" : "offers"} in this chat; at least ${minOffers} first. Keep going.`;
