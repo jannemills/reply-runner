@@ -340,7 +340,20 @@ const BALKAN_FAN = /(?<!\p{L})(cao|[ćč]ao|zdravo|ej|hej|kakva|kakav|alo|bok|st
 const OTHER_FOREIGN = /(?<!\p{L})(ich|du|bin|ist|und|mir|nicht|dein\p{L}*|hola|que|qué|estás|tú|eres|muy|ciao|sono|bonjour|salut|suis|toi)(?!\p{L})/giu;
 const looksSerbian = (line) => SERBIAN_CYRILLIC.test(line) || SERBIAN_STRONG.test(line) || (line.match(SERBIAN_WEAK)?.length ?? 0) >= 2;
 
-/** "no_words": he has written nothing and her line is not English. "not_serbian": her line is Serbian and he never wrote it. */
+// Owner, 10 Dec 2026: "only the opener should be in english but if the person writes in any other language we continue in theirs
+// language". The words that mark his newest line as another language, and hers as plain English.
+const FOREIGN_WORDS = /(?<!\p{L})(hola|que|qué|quiero|tienes|estás|estas|como|cómo|eres|muy|bien|gracias|contigo|hermosa|guapa|ich|du|bist|ist|und|nicht|dir|mir|dich|wie|gehts|geht|danke|schön|süß|bonjour|salut|merci|suis|toi|tu|ciao|sono|sei|stai|grazie|bella|você|voce|tudo|obrigado)(?!\p{L})/giu;
+const ENGLISH_WORDS = /(?<!\p{L})(you|your|the|what|how|are|that|this|with|for|just|and|something|about|really|tell|i'm|my)(?!\p{L})/giu;
+const count = (line, words) => line.match(words)?.length ?? 0;
+const notEnglish = (line) =>
+  count(line, ENGLISH_WORDS) === 0 && (/\p{Script=Cyrillic}/u.test(line) || looksSerbian(line) || count(line, FOREIGN_WORDS) >= 2);
+const plainEnglish = (line) =>
+  count(line, ENGLISH_WORDS) >= 2 && count(line, FOREIGN_WORDS) === 0 && !/\p{Script=Cyrillic}/u.test(line) && !looksSerbian(line);
+
+/**
+ * "no_words": he has written nothing and her line is not English. "not_serbian": her line is Serbian and he never wrote it.
+ * "not_his": his newest message is in another language and her line is English. Messages come newest first.
+ */
 export function languageProblem(messages, fanUuid, line) {
   const text = String(line ?? "");
   const his = messages
@@ -348,11 +361,13 @@ export function languageProblem(messages, fanUuid, line) {
     .map((m) => String(m.text ?? "").trim())
     .filter((t) => t && !isIcebreaker(t));
   if (!his.length) return looksSerbian(text) || (text.match(OTHER_FOREIGN)?.length ?? 0) >= 2 ? "no_words" : null;
-  return looksSerbian(text) && !his.some((t) => BALKAN_FAN.test(t) || SERBIAN_CYRILLIC.test(t)) ? "not_serbian" : null;
+  if (looksSerbian(text) && !his.some((t) => BALKAN_FAN.test(t) || SERBIAN_CYRILLIC.test(t))) return "not_serbian";
+  return notEnglish(his[0]) && plainEnglish(text) ? "not_his" : null;
 }
 const WRONG_LANGUAGE = {
   no_words: "Not sent: he has not written any words of his own yet, so write in English (the icebreaker button is not his words). Rewrite the line in English and call it again.",
   not_serbian: "Not sent: your line is in Serbian or Macedonian and he has never written that. Write it in the language of his own messages, English if unsure, and call it again.",
+  not_his: "Not sent: his last message is not in English and your line is. Only the opener is English: write it in the language of his own message and call it again.",
 };
 
 /** Sales check, 10 Dec 2026: "unlock it with the button, on the photo below" went to a fan who had no locked photo in his chat. */
