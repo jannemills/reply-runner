@@ -29,7 +29,7 @@ import { replacementDue, withReplacement, ignoreLiftDue,
 } from "./chat.mjs";
 import { withTypo } from "./typo.mjs";
 import { MAX_VOICE_WORDS, speak, spokenText, voiceName, wordCount } from "./voice.mjs";
-import { JUDGE_FIRST, lockNag, LEVEL_WORDS, askCovered, cleanWants, poolShows, saysBusy, RETRY_AFTER_JOIN_DAYS, FREE_PER_DAY, VIP_FREE_PER_DAY, isSelfieFolder, packRefusal, hardStopped, buildPool, poolForFan, isFirstBuyer, freeTalkRun, sincePaidRun, lockedStall, stallDue, priceAnswers, poolItem, MAX_FREE_STREAK, VIP_MAX_FREE_STREAK, FREE_PER_HOUR, VIP_FREE_PER_HOUR, notBuyingRefusal, paidCandidates, photoRefusal, priceAnchorUsd, pickSet, pickPhoto, profileText,salesHistory, turnsAwayMoney, sendsHimAway, saysGoodbye, raisesPaying, saysCannotPay, begsFreeUnlock, explainsUnlock, unlockExplanations, mentionsTip, tipInvites, hasTipped } from "./sales.mjs";
+import { lockNag, LEVEL_WORDS, askCovered, cleanWants, poolShows, saysBusy, RETRY_AFTER_JOIN_DAYS, FREE_PER_DAY, VIP_FREE_PER_DAY, isSelfieFolder, packRefusal, buildPool, poolForFan, isFirstBuyer, freeTalkRun, sincePaidRun, lockedStall, stallDue, priceAnswers, poolItem, MAX_FREE_STREAK, VIP_MAX_FREE_STREAK, FREE_PER_HOUR, VIP_FREE_PER_HOUR, notBuyingRefusal, paidCandidates, photoRefusal, priceAnchorUsd, pickSet, pickPhoto, profileText,salesHistory, turnsAwayMoney, sendsHimAway, saysGoodbye, raisesPaying, saysCannotPay, begsFreeUnlock, explainsUnlock, unlockExplanations, mentionsTip, tipInvites, hasTipped } from "./sales.mjs";
 
 const none = { type: "object", properties: {}, additionalProperties: false };
 
@@ -777,8 +777,6 @@ export class JobTools {
     if (this.followUp || this.thanks || this.noSale || this.noOffers || this.research) return "";
     if (await this.#firstReply()) return "";
     const lines = [];
-    const sofar = await this.readChat(SALES_HISTORY_MESSAGES).catch(() => null);
-    if (sofar && hardStopped(await this.#history(sofar), this.now())) return "";
     if (await this.#photoAskOpen()) lines.push("He asked to see you and there are photos for him: answer his ask with a photo (send_photo or send_ppv_pack, your words as its caption), called before any send_reply.");
     else if (await this.#hotOpen()) lines.push("He is hot right now: give him a priced step in this reply. Call send_photo kind paid first, before any send_reply, with a few words answering him as its caption (a fan who never paid: one single at $3-5; a buyer: at or above his level). Words only if he is sad, cannot pay or is leaving.");
     else if (!this.vip) {
@@ -836,13 +834,7 @@ export class JobTools {
     history.priceAnchorUsd = priceAnchorUsd(insights);
     if (!paidCandidates(pool, history, buyer).length) return false;
     const refusal = photoRefusal("paid", history, this.now(), this.rules.minPriceUsd, this.rules, isFirstBuyer(insights, history, this.vip));
-    if (!refusal) return true;
-    // Owner, 7 Dec 2026: "we should've put an offer". A buyer's explicit heat is the "his own words show he wants it" that a judge-first hold asks for.
-    if (buyer && refusal.startsWith(JUDGE_FIRST)) {
-      this.judged = true;
-      return true;
-    }
-    return false;
+    return !refusal;
   }
 
   #getPool() {
@@ -1003,16 +995,14 @@ export class JobTools {
       if (stallDue(stall)) {
         const notesNow = await api.getNotes(fanUuid).catch(() => null);
         const history = await this.#history(chat);
-        history.stallStep = true; // the stall single skips the 20-minute unbought gap (2-h review, 28 Nov 2026)
-        const smaller = Math.floor(stall.priceUsd) - 1;
-        const allowed = smaller >= this.rules.minPriceUsd && !photoRefusal("paid", history, this.now(), smaller, this.rules, false);
+        const allowed = !photoRefusal("paid", history, this.now(), this.rules.minPriceUsd, this.rules, false);
         if (allowed) {
           this.stallNudged = true;
           this.offerOwed = true;
           return refuse(
             `Not sent: your $${stall.priceUsd} ${stall.pack ? "pack" : "photo"} from ${stall.minutes} min ago is still locked, he has written ${stall.fan} messages since and you answered ${stall.her} times in words only. ` +
               "Pointing at the locked one again does not sell; it never has. Do not mention it in this reply. " +
-              `If he is warm, curious or asks what it is or what he can see: send ONE new smaller single NOW (send_photo kind paid, $${smaller} or less, at least $${this.rules.minPriceUsd}) that answers exactly what he just said, his own words as the caption, then your line. ` +
+              `If he is warm, curious or asks what it is or what he can see: send ONE new single NOW (send_photo kind paid, at the price he is most likely to pay now) that answers exactly what he just said, his own words as the caption, then your line. ` +
               "If he has never bought and seems unsure how unlocking works, you may also ask lightly, once, whether opening it works for him. " +
               "If he is sad, tired, leaving or only telling you about his day, call send_reply again with a line that answers him and does not mention the locked one.",
           );
@@ -1027,7 +1017,7 @@ export class JobTools {
       const chat = await this.readChat(SALES_HISTORY_MESSAGES).catch(() => null);
       if (chat && freeTalkRun(chat, this.fanUuid) >= limit) {
         const history = await this.#history(chat);
-        if (!hardStopped(history, this.now()) && isFirstBuyer(await api.getFanInsights(fanUuid).catch(() => null), history, this.vip)) {
+        if (isFirstBuyer(await api.getFanInsights(fanUuid).catch(() => null), history, this.vip)) {
           this.freeTalkNudged = true;
         this.offerOwed = true;
           return refuse(
@@ -1050,7 +1040,7 @@ export class JobTools {
       // Review, 28 Nov 2026: a fan who bought every offer got three offers in four days. A buyer whose newest offer was bought is
       // reminded after PROVEN_BUYER_REPLIES messages; everyone else after the usual number.
       const quick = chat ? salesHistory(chat, fanUuid, this.now(), this.rules) : null;
-      const limit = quick && quick.bought > 0 && quick.unboughtRun === 0 ? Math.min(base, PROVEN_BUYER_REPLIES) : base;
+      const limit = quick && quick.bought > 0 ? Math.min(base, PROVEN_BUYER_REPLIES) : base;
       const his = chat ? newFanMessages(chat, fanUuid) : "";
       if (chat && notesNow != null && sincePaidRun(chat, fanUuid) >= limit && buyerNudgeDue(notesNow, this.now()) && !saysBusy(his) && !saysGoodbye(his)) {
         const insights = await api.getFanInsights(fanUuid).catch(() => null);
@@ -1282,7 +1272,6 @@ export class JobTools {
     const history = salesHistory(messages, this.fanUuid, this.now(), this.rules);
     history.freeHourLimit = this.vip ? VIP_FREE_PER_HOUR : FREE_PER_HOUR;
     history.vip = this.vip;
-    history.stallStep = Boolean(this.stallNudged); // after the stall nudge, one smaller single may go inside the unbought gap
     history.thanks = this.thanks;
     history.payIntent = raisesPaying(newFanMessages(messages, this.fanUuid));
     history.photoAsk = asksForPhoto(newFanMessages(messages, this.fanUuid)) || acceptsHerTease(messages, this.fanUuid); // review, 28 Nov 2026: his ask keeps a chatting fan sellable past three locks
@@ -1591,8 +1580,7 @@ export class JobTools {
     const history = await this.#history(messages);
     const firstBuyer = isFirstBuyer(await api.getFanInsights(fanUuid).catch(() => null), history, this.vip);
     // Same waiting time as a single paid photo (no open-offer limit since 19 Nov 2026); never a pack as his first offer.
-    history.judged = this.judged;
-    const refusal = this.#judge(photoRefusal("pack", history, this.now(), rules.minPriceUsd, rules, firstBuyer)) ?? packRefusal(history, priceUsd, null, this.now()) ?? (ready ? this.#paidHold(messages, history, text, priceUsd) ?? this.#cheapHold(history, priceUsd) : null);
+    const refusal = photoRefusal("pack", history, this.now(), rules.minPriceUsd, rules, firstBuyer) ?? packRefusal(history, priceUsd, null, this.now()) ?? (ready ? this.#paidHold(messages, history, text, priceUsd) ?? this.#cheapHold(history, priceUsd) : null);
     if (refusal) return refuse(refusal);
     const pool = await this.#getPool();
     if (ready) return this.#sendPicked(ready, text, priceUsd, pool);
@@ -1642,12 +1630,6 @@ export class JobTools {
     const closest = shortOfNudes ? " Not every photo in it is fully nude: these are the closest you have for him. Never say you do not have what he asked for, and never call the pack fully nude." : "";
     const scene = !pack.set ? "" : ` The locked photos are one set from the same scene and moment${pack.set.label ? `, labelled "${pack.set.label}"` : ""}. Keep what you say about them in line with that.`;
     return ok(`Set of ${count} paid photo${count > 1 ? "s" : ""}${pack.preview ? " with its free preview" : ", all locked (no preview)"} sent at $${priceUsd}.${scene}${shows ? ` The locked photos show: ${shows}. If he asks what is in the pack, tell him that truthfully in your own soft words, and never promise a photo that is not in it.` : ""}${closest}`);
-  }
-
-  /** A "judge first" hold is given once per reply; the next call is the model's decision. */
-  #judge(refusal) {
-    if (refusal?.startsWith(JUDGE_FIRST)) this.judged = true;
-    return refusal;
   }
 
   /** Sends a new paid photo under `text`: first call picks, the next sends; one-time holds pass on the following try. */
@@ -1725,8 +1707,7 @@ export class JobTools {
     // Owner, 29 Nov 2026: a paid photo is picked first and priced after; the call with the price sends the photo it was shown.
     const want = JSON.stringify({ nude: args.nude === true, wants });
     const ready = kind === "paid" && this.picked?.kind === "photo" && this.picked.want === want && !history.seen.has(this.picked.uuid) ? this.picked : null;
-    history.judged = this.judged;
-    const refusal = this.#judge(photoRefusal(kind, history, this.now(), kind === "paid" && !ready ? rules.minPriceUsd : priceUsd, rules, firstBuyer));
+    const refusal = photoRefusal(kind, history, this.now(), kind === "paid" && !ready ? rules.minPriceUsd : priceUsd, rules, firstBuyer);
     if (refusal) return refuse(refusal);
     if (ready && firstBuyer && priceUsd > FIRST_UNLOCK_MAX_USD) return refuse(firstUnlockPrice(priceUsd));
     history.firstBuyer = firstBuyer;
@@ -1841,11 +1822,6 @@ export class JobTools {
     if (!this.topicNudged && !askedOrPaying && !boughtLately && topicLines.length >= 2 && !recent.some((t) => WARM.test(t))) {
       this.topicNudged = true;
       return "Not sent: his last messages are about something else (work, a hobby, his day) with no flirting, and a lock dropped into that topic sits unopened. Stay in his topic in words now and turn it warmer yourself (a tease, a compliment, a piece of you); the priced one comes when he flirts back or asks. Only if you judge the mood really is warm, call this again and it goes out, with a caption that fits what he just said.";
-    }
-    // 3-h review, 5 Dec 2026: hot spender, an unopened lock, then a second $3 lock on top; nothing bought.
-    if (!this.stackNudged && !askedOrPaying && !isHot(recent.slice(0, 3).join("\n")) && (history.openPaid ?? 0) >= 1 && history.lastUnboughtUsd != null && priceUsd != null && priceUsd <= history.lastUnboughtUsd) {
-      this.stackNudged = true;
-      return `Not sent: an offer of $${history.lastUnboughtUsd} is still unopened in his chat, and another lock at the same or a lower price on top of it reads like a vending machine. Keep the heat going in words (do not name the locked one unless he does), or, if he is clearly hot, make one bolder offer that matches what he just said at a clearly higher price. If you judge this one is right, call it again and it goes out.`;
     }
     return null;
   }

@@ -7,18 +7,6 @@ const FREE_STREAK_HOURS = 12;
 // Owner, 26 Nov 2026 (superseding it): "this should never happen again - we should always sell": after 2 free photos the next one is paid.
 export const MAX_FREE_STREAK = 2;
 export const VIP_MAX_FREE_STREAK = 3;
-// Chat review, 24 Nov 2026 (2 of 26 paid offers sold; one fan got 5 locked photos in 33 minutes after asking for a free one, none bought):
-// after this many paid offers in a row that he has not bought, no new paid offer for UNBOUGHT_PAUSE_HOURS. Free photos and talk go on.
-// Supersedes the 19 Nov "no open-offer limit". A purchase resets the run.
-export const MAX_UNBOUGHT_PAID_RUN = 2;
-// Review, 25 Nov 2026 ("we sell very less even to hot fans"): 12 h blocked hot buyers for a whole evening; 3 h, then a different format.
-export const UNBOUGHT_PAUSE_HOURS = 3;
-// Review, 24 Nov 2026 (evening): a second paid offer within minutes of an unbought first one sold nothing. Minimum gap after an unbought paid offer.
-export const UNBOUGHT_GAP_MINUTES = 20;
-// Owner, 25 Nov 2026 (superior-flamingo-529): hot and writing every minute, but 3 unbought offers meant a 3 h pause and, with the free cap used up, nothing at all to send. The pause only holds a fan who has gone quiet; a fan who wrote in the last LIVE_FAN_MINUTES is still sold to (the 20-minute gap after an unbought offer stays).
-export const LIVE_FAN_MINUTES = 15;
-// Owner, 28 Nov 2026 (VIP explicit for 10 minutes right after an unbought $12 pack, no offer, then quiet): a VIP who is writing skips the
-// UNBOUGHT_GAP_MINUTES wait, for one smaller single (below his newest unbought offer) that answers what he just said.
 // Review, 26 Nov 2026: hot fans got 3-4 free photos within an hour and no priced step (one for 4 hours), and free photos kept coming
 // right after an unbought offer. Within FREE_HOUR_MS at most this many free photo messages with no paid offer after them; the next photo is priced.
 // The owner's longer streak (MAX_FREE_STREAK, 24 Nov) still applies over the day.
@@ -28,7 +16,6 @@ export const VIP_FREE_PER_HOUR = 3;
 // a fan who never paid may get up to rules.freeBeforeFirstBuy free photo messages in a row, and this many in an hour, before his first unlock.
 export const FIRST_BUYER_FREE_PER_HOUR = 3;
 const FREE_HOUR_MS = 60 * 60_000;
-export const FORMAT_SWITCH_HOURS = 6;
 // Owner, 26 Nov 2026: "we should be able to send same ppv photos if they were not bought before": an unbought paid photo can be offered again after this.
 export const REOFFER_COOLDOWN_HOURS = 24;
 // Review after the 27 Nov fixes (11:14-18:05 UTC): a fan got 2 free photos within 12 minutes of a locked $5 pack he had not opened,
@@ -43,14 +30,6 @@ export const FREE_PER_DAY = 4;
 // his newest purchase until the next paid offer has gone out, for POST_BUY_FREE_HOURS. A tip thank-you is not affected.
 export const POST_BUY_FREE_HOURS = 24;
 export const VIP_FREE_PER_DAY = 8;
-// - the pause after two unbought offers was skipped for anyone who wrote in the last 15 minutes, so chatting fans got 6 and 8 unopened
-//   locks in a row. A fan who is writing gets one more (a third); after that the pause holds for him too unless he asks to see
-//   something, and from UNBOUGHT_HARD_STOP on only when he brings up paying.
-export const MAX_UNBOUGHT_LIVE_RUN = 3;
-export const UNBOUGHT_HARD_STOP = 5;
-/** No new paid offer will pass for him now: five unopened locks in a row and he has not brought up paying. Nothing may ask for one then. */
-export const hardStopped = (h, now) =>
-  !h.payIntent && (h.unboughtRun ?? 0) >= UNBOUGHT_HARD_STOP && Boolean(h.lastPaidAt) && now - h.lastPaidAt < UNBOUGHT_PAUSE_HOURS * 3600_000;
 // - fans on "ignore" subscribed again, wrote within minutes and got no answer. A new subscription or follow is a fresh start for this long.
 export const RETRY_AFTER_JOIN_DAYS = 3;
 
@@ -422,13 +401,6 @@ export function priceAnchorUsd(insights) {
   return Math.round(Math.max(avg("tip"), avg("message")));
 }
 
-// Owner, 5 Dec 2026 ("we should be smart to know whether we should stop it"): the waits after unbought offers are no longer fixed
-// timers. The first call is held with the facts and the question; if the model, having judged, calls again in the same reply
-// (h.judged), the offer goes out. Only UNBOUGHT_HARD_STOP unbought offers in a row still stop it until he asks to pay.
-export const JUDGE_FIRST = "Judge first, should you stop offering?";
-const JUDGE_HOW =
-  " Offer again only if his own words now show he wants it: he asks for a photo or for something else, gets hot, brings up money or paying, or clearly moved past the locked one. Stop if he ignored it and cooled, said money is short, is sad, busy or leaving, or only chats politely: then use send_reply and answer him. If he does want it, call the photo tool again and it goes out: a different, easier offer that answers what he just said, never the same one.";
-
 /** Why this photo may not go out now, or null when it may. */
 export function photoRefusal(kind, h, now, priceUsd, rules, firstBuyer = false) {
   // Owner, 10 Nov 2026: a fan who never paid gets a few free photos, then a small first unlock instead of more free ones.
@@ -442,7 +414,7 @@ export function photoRefusal(kind, h, now, priceUsd, rules, firstBuyer = false) 
   const streakLimit = warmUp ? Math.max(h.freeStreakLimit ?? MAX_FREE_STREAK, rules.freeBeforeFirstBuy) : (h.freeStreakLimit ?? MAX_FREE_STREAK);
   const hourLimit = warmUp ? Math.max(h.freeHourLimit ?? FREE_PER_HOUR, FIRST_BUYER_FREE_PER_HOUR) : (h.freeHourLimit ?? FREE_PER_HOUR);
   if (kind === "free" && h.freeStreak >= streakLimit)
-    return `He has had ${h.freeStreak} free photo messages in a row with no paid offer after them. No more free ones now: send a paid single of what he asked for, priced from what he has paid (no higher than that if he left that price locked), no free photo after he buys.`;
+    return `He has had ${h.freeStreak} free photo messages in a row with no paid offer after them. No more free ones now: send a paid single of what he asked for, priced from what he has paid, no free photo after he buys.`;
   if (kind === "free" && h.freeLastHour >= hourLimit)
     return `He has had ${h.freeLastHour} free photos in the last hour with no paid offer after them. No more free ones now: if he is warm, this photo is the priced step (send_photo kind paid or send_ppv_pack, his own words as the caption). If a paid offer is refused too, answer in words only.`;
   // fv-17 check, 28 Nov 2026: a $0 fan who asked for something free twice got only the locked offer and went quiet. One who never had a free
@@ -465,37 +437,8 @@ export function photoRefusal(kind, h, now, priceUsd, rules, firstBuyer = false) 
   // Only a whole-dollar price of at least the minimum is checked. The price is the model's call, as high as it judges he will pay.
   if (!Number.isInteger(priceUsd) || priceUsd < rules.minPriceUsd)
     return `Choose a whole-dollar price of at least ${rules.minPriceUsd}.`;
-  // Review, 24 Nov 2026 (evening): $5 then $4 six minutes apart, $4 then $3 in three, $8 then $7 in four, none bought. A paid offer he has not bought
-  // blocks the next one for UNBOUGHT_GAP_MINUTES: he has to look at it first.
-  const inGap = !h.payIntent && (h.unboughtRun ?? 0) >= 1 && h.lastPaidAt && now - h.lastPaidAt < UNBOUGHT_GAP_MINUTES * 60_000;
-  // 2-h review, 28 Nov 2026: a hot new fan wrote four explicit lines next to a locked $4 and got three lines pointing at it, because the
-  // stall step (lockedStall) was still inside the 20-minute gap. The stall step is one smaller single for a fan who keeps writing; it skips the gap.
-  const live1 = !isPack && (h.unboughtRun ?? 0) === 1 && Boolean(h.lastFanAt) && now - h.lastFanAt < LIVE_FAN_MINUTES * 60_000;
-  const vipWriting = Boolean(h.vip) && live1;
-  const stallStep = Boolean(h.stallStep) && live1;
-  if (inGap && !vipWriting && !stallStep && !h.judged)
-    return `${JUDGE_FIRST} Your last paid offer went out ${Math.max(1, Math.round((now - h.lastPaidAt) / 60_000))} min ago and he has not bought it.${JUDGE_HOW}`;
-  const run = h.unboughtRun ?? 0;
-  const paused = !h.payIntent && run >= MAX_UNBOUGHT_PAID_RUN && h.lastPaidAt && now - h.lastPaidAt < UNBOUGHT_PAUSE_HOURS * 3600_000;
-  const live = Boolean(h.lastFanAt) && now - h.lastFanAt < LIVE_FAN_MINUTES * 60_000;
-  if (paused && !live && !h.judged)
-    return `${JUDGE_FIRST} He has ${h.unboughtRun} paid offers in a row that he has not bought.${JUDGE_HOW}`;
-  // Review, 28 Nov 2026: chatting fans got 6 and 8 unopened locks in a row. Writing earns one more; then the pause holds for him too.
-  if (paused && live && !h.judged && run < UNBOUGHT_HARD_STOP && run >= MAX_UNBOUGHT_LIVE_RUN && !h.photoAsk)
-    return `${JUDGE_FIRST} He is chatting, but your last ${run} paid offers are all still locked.${JUDGE_HOW}`;
-  if (paused && live && run >= UNBOUGHT_HARD_STOP)
-    return `He is chatting, but your last ${run} paid offers are all still locked. One more lock on top does not sell; it never has. No new paid offer now. Find out why instead: tell him truthfully what the locked ones show (read_fan_profile lists them), ask what exactly he would like to see, and if he seems unsure how unlocking or paying works, help with that one step. A new offer may go out when he asks to pay or the pause ends.`;
-  // Review, 26 Nov 2026 (superior-flamingo-529): 7 unbought singles at $5-7 in four hours, and he said twice the photos only showed her back.
-  // After MAX_UNBOUGHT_PAID_RUN unbought offers of one kind, the next one must be the other kind.
-  // Only within FORMAT_SWITCH_HOURS of the last offer, and never a dead end: once both kinds went unbought, either may go.
-  const unboughtSingles = (h.unboughtRun ?? 0) - (h.unboughtPacks ?? 0);
-  const fresh = h.lastPaidAt && now - h.lastPaidAt < FORMAT_SWITCH_HOURS * 3600_000;
-  // A fan who may not get packs yet (packRefusal) is never told to send one; his next single may go at any price (owner, 29 Nov 2026: no price limit).
-  if (fresh && !isPack && unboughtSingles >= MAX_UNBOUGHT_PAID_RUN && (h.unboughtPacks ?? 0) < MAX_UNBOUGHT_PAID_RUN && packsAllowed(h))
-    return `He has not bought your last ${unboughtSingles} paid singles. Not another single: change the format (send_ppv_pack: one whole set), or ask him what he wants to see and match it (nude: true if he wants more skin). Never more of the same.`;
-  if (fresh && isPack && (h.unboughtPacks ?? 0) >= MAX_UNBOUGHT_PAID_RUN && unboughtSingles < MAX_UNBOUGHT_PAID_RUN)
-    return `He has not bought your last ${h.unboughtPacks} packs. Not another pack: try one small single of exactly what he asked for, at a lower price.`;
-  // Owner, 19 Nov 2026 (superseded 24 Nov by the unbought run above): "we shouldn't have any open-offer limit ... if he doesn't open the previous we send new ones". No limit on unopened paid messages.
+  // Owner, 10 Dec 2026: "we should send new offer - old offers do not change anything". No unopened offer, however recent or however
+  // many, holds the next one: the 20-minute gap, the judge-first holds, the five-lock stop and the forced format switch are gone.
   if (h.lastPaidAt && now - h.lastPaidAt < rules.paidPhotoHours * 3600_000) return `He got a paid photo in the last ${rules.paidPhotoHours} hours. No new one yet.`;
   return null;
 }
