@@ -25,6 +25,7 @@ import { replacementDue, withReplacement, ignoreLiftDue,
   withPaymentTrouble,
   herReplies,
   isAutomatedOrBroadcast,
+  isIcebreaker,
 } from "./chat.mjs";
 import { withTypo } from "./typo.mjs";
 import { MAX_VOICE_WORDS, speak, spokenText, voiceName, wordCount } from "./voice.mjs";
@@ -328,14 +329,31 @@ export const announcesPhoto = (text) => HANDS_OVER.test(String(text ?? "")) ||
   /\bevo\b[^.!?\n]{0,24}\b(nesto|nešto|slik\w*|foto\w*|jednu|ovu|ovo|ovaj|malo\s+smel\w*)|\bevo\b[^.!?\n]{0,24}(?:(?<![\p{L}])(?:jedn[aeu](?![\p{L}])|(?:jos|još)\s+(?:par|dve|dvije)(?![\p{L}])))|\bhere(?:'s| is)\s+another\b|\bovu\s+(pazi|vidi|gledaj)|\b(pazi|vidi|gledaj)\s+ovu\b|\b(look at|check out)\s+(this|that)\b|\bhere(?:'s| is)\s+(a|one|my|something)\s+(pic|photo|picture|selfie|one)\b|\bhere you go\b|\b(sending|sent)\s+you\s+(a|one|something)\b|(?:^|[^\p{L}])(?:šaljem|saljem|poslala sam)\s+ti\b|\bti je ova\b|\bov[aeo]\s+(ovdje|ovde|ovdi)\b/iu.test(String(text ?? ""));
 
 /**
- * Sales check, 10 Dec 2026: two Spanish speakers got Serbian ("jajaja ovo je samo početak", "slika, ali ovakva"). True only when his
- * own recent lines are Spanish with nothing Serbian in them and her line has two or more Serbian words.
+ * Owner, 10 Dec 2026: "we should always start with english by default and adapt to the person". Spanish, German and Bulgarian
+ * speakers had been sent Serbian or Macedonian. Serbian goes only to a fan who has written it; before he has written any words
+ * of his own (Fanvue's icebreaker button is not his words) her line is English.
  */
-const SERBIAN_WORDS = /(?<!\p{L})(ovo|ovu|ova|ovde|ali|samo|slika|ovakv\p{L}*|po[cč]etak|jesi|nisam|sam|tebe|tebi|kako|[sš]ta|nije|ostalo|[cć]u|gde)(?!\p{L})/giu;
-const SPANISH_WORDS = /(?<!\p{L})(que|qué|quiero|hola|mande|tiene|tienes|gusta|estás|estas|puedo|puede|más|contigo|cómo|como estas|eres|gracias|foticos)(?!\p{L})/iu;
-export const serbianToSpanish = (his, text) =>
-  SPANISH_WORDS.test(String(his ?? "")) && !String(his ?? "").match(SERBIAN_WORDS) && (String(text ?? "").match(SERBIAN_WORDS)?.length ?? 0) >= 2;
-const WRONG_LANGUAGE = "Not sent: he writes Spanish and your line is in Serbian. Write it in the language of his own messages and call it again.";
+const SERBIAN_CYRILLIC = /[јљњђћџѓќѕ]/iu; // letters Bulgarian and Russian do not have
+const SERBIAN_STRONG = /(?<!\p{L})(ovo|ovu|ova|ovde|ovdje|ovakv\p{L}*|evo|tebe|tebi|tvoj\p{L}*|jesi|nisam|nisi|ajde|hajde|hvala|lep|lepa|lepo|lep[sš]\p{L}*|lijep\p{L}*|slika|slike|sliku|mastu|[sš]ta|gde|gdje|kako|nije|ne[sš]to|bre|jel|po[cč]etak|ostalo|[ćc]u[tš]\p{L}*|ću)(?!\p{L})/iu;
+const SERBIAN_WEAK = /(?<!\p{L})(ali|samo|sam|za|sta|malo|jo[sš]|ba[sš]|moj|moja|sutra|no[ćc]|ve[čc]e)(?!\p{L})/giu;
+const BALKAN_FAN = /(?<!\p{L})(cao|[ćč]ao|zdravo|ej|hej|kakva|kakav|alo|bok|sta|[sš]ta|kako|jesi|jel|bre|brate|lepa|lijepa|dobro|dobar|hvala|molim|volim|mogu|mo[zž]e|nisam|nemam|imam|ho[cć]u|slika|slike|po[sš]alji|gde|gdje|ovde|ljubavi|du[sš]o|laku|jutro|ve[čc]e|nije|tebi|tebe|pi[sš]e[sš]|ba[sš]|vidim|mace|maco|ajde)(?!\p{L})|đ/iu;
+const OTHER_FOREIGN = /(?<!\p{L})(ich|du|bin|ist|und|mir|nicht|dein\p{L}*|hola|que|qué|estás|tú|eres|muy|ciao|sono|bonjour|salut|suis|toi)(?!\p{L})/giu;
+const looksSerbian = (line) => SERBIAN_CYRILLIC.test(line) || SERBIAN_STRONG.test(line) || (line.match(SERBIAN_WEAK)?.length ?? 0) >= 2;
+
+/** "no_words": he has written nothing and her line is not English. "not_serbian": her line is Serbian and he never wrote it. */
+export function languageProblem(messages, fanUuid, line) {
+  const text = String(line ?? "");
+  const his = messages
+    .filter((m) => m.sender?.uuid === fanUuid && !isAutomatedOrBroadcast(m))
+    .map((m) => String(m.text ?? "").trim())
+    .filter((t) => t && !isIcebreaker(t));
+  if (!his.length) return looksSerbian(text) || (text.match(OTHER_FOREIGN)?.length ?? 0) >= 2 ? "no_words" : null;
+  return looksSerbian(text) && !his.some((t) => BALKAN_FAN.test(t) || SERBIAN_CYRILLIC.test(t)) ? "not_serbian" : null;
+}
+const WRONG_LANGUAGE = {
+  no_words: "Not sent: he has not written any words of his own yet, so write in English (the icebreaker button is not his words). Rewrite the line in English and call it again.",
+  not_serbian: "Not sent: your line is in Serbian or Macedonian and he has never written that. Write it in the language of his own messages, English if unsure, and call it again.",
+};
 
 /** Sales check, 10 Dec 2026: "unlock it with the button, on the photo below" went to a fan who had no locked photo in his chat. */
 const POINTS_AT_LOCK = /\bfoto de abajo\b|\bla de abajo\b|\bcandad(o|ito)\b|\bbot[oó]n de desbloquear\b|\b(photo|pic|one) below\b|\bunlock (button|it|this one)\b|\btap (it|the lock|unlock)\b|\bbehind the lock\b|\bslik\p{L}* ispod\b/iu;
@@ -730,6 +748,15 @@ export class JobTools {
    * most of the remaining Fanvue 429s. One read is reused for a few seconds, and never across a message we sent. The "chat
    * changed" check before a send still reads it fresh.
    */
+  /** A judgment nudge, not a wall: once for a fan who wrote, twice for one who never did, so nobody is left unanswered. */
+  #languageRefusal(messages, text) {
+    if (this.voice) return null; // voice notes are Serbian by design (VOICE_FAN_UUIDS)
+    const problem = languageProblem(messages, this.fanUuid, text);
+    if (!problem || (this.languageRefusals ??= 0) >= (problem === "no_words" ? 2 : 1)) return null;
+    this.languageRefusals += 1;
+    return WRONG_LANGUAGE[problem];
+  }
+
   async readChat(wanted) {
     const c = this.chatCache;
     if (c && c.wanted >= wanted && c.sentUuid === this.sentUuid && this.now() - c.at < CHAT_CACHE_MS) return (await c.p).slice(0, wanted);
@@ -1110,10 +1137,8 @@ export class JobTools {
       );
     }
 
-    if (!this.languageNudged && serbianToSpanish(newFanMessages(latest, fanUuid), text)) {
-      this.languageNudged = true;
-      return refuse(WRONG_LANGUAGE);
-    }
+    const wrongLanguage1 = this.#languageRefusal(latest, text);
+    if (wrongLanguage1) return refuse(wrongLanguage1);
     if (!this.paidSent && pointsAtPhoto(text)) {
       if (!this.photoSent && (this.lockRefusals ??= 0) < 2) {
         this.lockRefusals += 1;
@@ -1324,10 +1349,8 @@ export class JobTools {
       this.wroteAgain = true;
       return refuse("The chat changed. Send nothing more. Stop here.");
     }
-    if (!this.languageNudged && serbianToSpanish(newFanMessages(messages, fanUuid), text)) {
-      this.languageNudged = true;
-      return refuse(WRONG_LANGUAGE);
-    }
+    const wrongLanguage2 = this.#languageRefusal(messages, text);
+    if (wrongLanguage2) return refuse(wrongLanguage2);
     // Chat review, 14 Nov 2026: free sets in a row with no paid offer between them sold nothing. The purchase bonus and a tip thank-you always go.
     // Review, 25 Nov 2026: sets and selfies skipped the first-buyer free cap (a $0 fan got 6 free photos, no paid offer); same guard as send_photo now.
     const freeWhy = await this.#freeRefusal(messages);
@@ -1407,10 +1430,8 @@ export class JobTools {
       this.wroteAgain = true;
       return refuse("The chat changed. Send nothing more. Stop here.");
     }
-    if (!this.languageNudged && serbianToSpanish(newFanMessages(messages, fanUuid), text)) {
-      this.languageNudged = true;
-      return refuse(WRONG_LANGUAGE);
-    }
+    const wrongLanguage3 = this.#languageRefusal(messages, text);
+    if (wrongLanguage3) return refuse(wrongLanguage3);
     const freeWhy = await this.#freeRefusal(messages);
     if (freeWhy) return refuse(`${freeWhy} No free selfie now.`);
     const folders = (await Promise.resolve().then(() => api.listFolders()).catch(() => null))?.filter((f) => isSelfieFolder(f.name));
@@ -1475,10 +1496,8 @@ export class JobTools {
       this.wroteAgain = true;
       return refuse("The chat changed. Send nothing more. Stop here.");
     }
-    if (!this.languageNudged && serbianToSpanish(newFanMessages(messages, fanUuid), text)) {
-      this.languageNudged = true;
-      return refuse(WRONG_LANGUAGE);
-    }
+    const wrongLanguage4 = this.#languageRefusal(messages, text);
+    if (wrongLanguage4) return refuse(wrongLanguage4);
     const history = await this.#history(messages);
     // Owner, 3 Dec 2026: a tip always gets ONE photo, unlocked: from "ppv" first, and from the free photos when no ppv photo is left for him.
     const pool = await this.#getPool();
@@ -1519,10 +1538,8 @@ export class JobTools {
       this.wroteAgain = true;
       return refuse("The chat changed. Send nothing more. Stop here.");
     }
-    if (!this.languageNudged && serbianToSpanish(newFanMessages(messages, fanUuid), text)) {
-      this.languageNudged = true;
-      return refuse(WRONG_LANGUAGE);
-    }
+    const wrongLanguage5 = this.#languageRefusal(messages, text);
+    if (wrongLanguage5) return refuse(wrongLanguage5);
     if (!replacementDue(await api.getNotes(fanUuid), this.now()))
       return refuse("He already got other photos for a repeat in the last 12 hours. Send none now: say a short sorry in words with send_reply.");
     const history = await this.#history(messages);
@@ -1569,10 +1586,8 @@ export class JobTools {
       this.wroteAgain = true;
       return refuse("The chat changed. Send nothing more. Stop here.");
     }
-    if (!this.languageNudged && serbianToSpanish(newFanMessages(messages, fanUuid), text)) {
-      this.languageNudged = true;
-      return refuse(WRONG_LANGUAGE);
-    }
+    const wrongLanguage6 = this.#languageRefusal(messages, text);
+    if (wrongLanguage6) return refuse(wrongLanguage6);
     const history = await this.#history(messages);
     const firstBuyer = isFirstBuyer(await api.getFanInsights(fanUuid).catch(() => null), history, this.vip);
     // Same waiting time as a single paid photo (no open-offer limit since 19 Nov 2026); never a pack as his first offer.
@@ -1681,10 +1696,8 @@ export class JobTools {
       this.wroteAgain = true;
       return refuse("The chat changed. Send nothing more. Stop here.");
     }
-    if (!this.languageNudged && serbianToSpanish(newFanMessages(messages, fanUuid), text)) {
-      this.languageNudged = true;
-      return refuse(WRONG_LANGUAGE);
-    }
+    const wrongLanguage7 = this.#languageRefusal(messages, text);
+    if (wrongLanguage7) return refuse(wrongLanguage7);
     // 3-h review, 5 Dec 2026: "What are you doing right now" got only a coffee photo captioned "☕". A question gets words first.
     if (!this.bareNudged && !this.wordsSent && !this.thanks && bareCaption(text)) {
       const his = newFanMessages(messages, fanUuid);
