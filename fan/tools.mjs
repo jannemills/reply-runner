@@ -325,6 +325,13 @@ const firstUnlockPrice = (priceUsd) =>
   `Not sent: he has never paid you, and $${priceUsd} is too much for a first unlock. The first one is $3 to $${FIRST_UNLOCK_MAX_USD}: ` +
   "first offers above that stayed locked every time, small ones were bought within minutes and the next step sold higher. " +
   `Call it again with the same nude, wants and caption and a price_usd of 3 to ${FIRST_UNLOCK_MAX_USD}. From his first purchase on there is no limit.`;
+// Owner, 12 Dec 2026 (6 h review: a fan who had paid $3 once got about 11 singles at $3 in 40 minutes, none opened): once he has paid,
+// the $3-5 first-unlock band is over. A paid single at $5 or less is held once; one whole set at $8-10 or a single above $5 fits.
+const PAID_FAN_LADDER_TEXT =
+  `He has paid you before, so the $3 to $${FIRST_UNLOCK_MAX_USD} first-unlock price is over: a stack of cheap locks looks low-value. ` +
+  `Offer one whole set of several photos for about $8 to $10 (send_ppv_pack), or a single above $${FIRST_UNLOCK_MAX_USD}.`;
+const paidFanLadder = (priceUsd) =>
+  `Not sent: $${priceUsd} is first-unlock money. ${PAID_FAN_LADDER_TEXT} Only if he has just objected to a price or hinted at his budget, call it again with this price and it goes out.`;
 const CHAT_CACHE_MS = 5_000; // one chat read serves the guards of one draft (9 Dec 2026)
 const HOT_NO_OFFER =
   "Not sent: he is hot right now (read his last lines) and you are answering in words only. A hot fan is never left without a priced step, " +
@@ -1698,7 +1705,9 @@ export class JobTools {
   async #attachNewPhoto(text) {
     const chat = await this.readChat(SALES_HISTORY_MESSAGES).catch(() => null);
     if (!chat) return false;
-    const price = (await this.#history(chat)).lastBought?.usd ?? FIRST_UNLOCK_MAX_USD - 1;
+    const h = await this.#history(chat);
+    // Owner, 12 Dec 2026: a fan who has paid is never offered a single inside the first-unlock band.
+    const price = h.lastBought || h.bought > 0 ? Math.max(h.lastBought?.usd ?? 0, FIRST_UNLOCK_MAX_USD + 1) : FIRST_UNLOCK_MAX_USD - 1;
     for (let attempt = 0; attempt < 4 && !this.photoSent; attempt++) {
       await this.#sendPhoto({ kind: "paid", price_usd: price, text }); // not #exclusive: send_reply already holds the queue
     }
@@ -1778,9 +1787,14 @@ export class JobTools {
     if (refusal) return refuse(refusal);
     if (ready && firstBuyer && priceUsd > FIRST_UNLOCK_MAX_USD) return refuse(firstUnlockPrice(priceUsd));
     history.firstBuyer = firstBuyer;
+    history.paidBefore = history.bought > 0 || (insights?.spending?.total?.netTotal ?? 0) > 0;
     if (ready) {
       const held = this.#paidHold(messages, history, text, priceUsd) ?? this.#cheapHold(history, priceUsd);
       if (held) return refuse(held);
+      if (history.paidBefore && priceUsd <= FIRST_UNLOCK_MAX_USD && !retryPaid && !this.ladderNudged) {
+        this.ladderNudged = true;
+        return refuse(paidFanLadder(priceUsd));
+      }
     }
     const pool = await this.#getPool();
     if (ready) return this.#sendPicked(ready, text, priceUsd, pool);
@@ -1830,6 +1844,7 @@ export class JobTools {
       history.offers?.length ? `His answers to your prices (newest first): ${priceAnswers(history.offers, this.now())}.` : "He has had no paid offer from you yet.",
       history.lastBought ? `He paid $${history.lastBought.usd}${history.lastBought.count > 1 ? ` for ${history.lastBought.count} photos` : ""} last.` : "",
       history.firstBuyer && !pack ? `He has never paid you: this first unlock is $3 to $${FIRST_UNLOCK_MAX_USD} (a higher price is refused); the price climbs from his first purchase on.` : "",
+      history.paidBefore && !pack ? PAID_FAN_LADDER_TEXT : "",
       `Now price exactly this ${pack ? "pack" : "photo"} (rule 62): the most you judge he will pay, with no ceiling. Quick unlocks with no word about money mean higher than his last price, by a step he will still take: singles under about $10 a few dollars, above that about a third, double only for a clearly bolder photo he just asked for while hot (a leap far past it stays locked); bolder content, a closer match to what he asked for, more heat and signs of money push it higher still; only a fresh price objection, a budget hint or locked offers bring it down. Then call ${pack ? "send_ppv_pack" : "send_photo kind paid"} with the same nude and wants, your caption and price_usd: that sends exactly this one.`,
     ];
     return lines.filter(Boolean).join("\n");
