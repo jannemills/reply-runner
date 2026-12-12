@@ -691,6 +691,23 @@ export function unlockExplanations(newestFirst, fanUuid, now) {
   ).length;
 }
 
+// 48 h review, 12 Dec 2026: "I can't open that, I'm not premium" and "I see nothing" were answered with "just tap it" (four fans, one
+// stuck for three days). He does not know a locked photo opens by paying: he is told once, plainly, with the price.
+const CANNOT_OPEN =
+  /((can'?t|cannot|can not|couldn'?t|unable to|not able to|won'?t let me|doesn'?t let me) (open|see|view|unlock|access)|\bsee nothing\b|nothing (shows|to see|is there)|not (a )?premium|why (is it|are they|is this|is everything|it'?s|are all)\s*(all )?(locked|blurred|blurry)|(it'?s|they'?re|is|are) (all )?(locked|blurred|blurry)|ne mogu (da )?(je |ih |to )?(otvorim|vidim|otkljucam|otvoriti|videti|vidjeti)|ne vidim (nista|sliku|slike)|nista ne vidim|zasto (je|su) (zakljucan|zamucen)|zakljucan[aoe]? (je|su)|no (la |lo |las )?puedo (ver|abrir)|no (se|la|lo) ve\b|kann (es |das |sie )?nicht (offnen|oeffnen|sehen)|non (riesco|posso) (a )?(vedere|aprire)|je ne (peux pas|vois rien))/iu;
+const NAMES_PRICE = /(\$\s?\d|\d+\s?(\$|dollars?|usd|dolara|€|eur))/iu;
+const NAMES_PAYING = /(unlock|pay|card|otkljuc|plati|plac|kartic|desbloque|pag[ao]|tarjeta|freischalt|bezahl|zahl|karte|sblocc|carta)/iu;
+/** He says he cannot open or see a locked photo, or asks why it is locked. */
+export const cannotOpen = (fanText) => CANNOT_OPEN.test(flat(fanText));
+/** Her line says what it costs and that it opens by paying. */
+export const explainsPayment = (text) => NAMES_PRICE.test(flat(text)) && NAMES_PAYING.test(flat(text));
+/** How many of her own lines in the last 24 h said the price and that it opens by paying. */
+export function payExplanations(newestFirst, fanUuid, now) {
+  return newestFirst.filter(
+    (m) => m.sender?.uuid !== fanUuid && !m.pricing && !String(m.type ?? "").startsWith("AUTOMATED") && now - (Date.parse(m.sentAt) || 0) < 24 * 3600_000 && explainsPayment(m.text),
+  ).length;
+}
+
 /**
  * Owner, 8 Dec 2026: tips were 8% of earnings against ~10-15% on OnlyFans. Every fan hears ONCE, in a calm warm moment, that a tip
  * always gets him a photo from her; never again after that (a fan who already tips may still hear the tip line when he hesitates).

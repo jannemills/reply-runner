@@ -29,7 +29,7 @@ import { replacementDue, withReplacement, ignoreLiftDue,
 } from "./chat.mjs";
 import { withTypo } from "./typo.mjs";
 import { MAX_VOICE_WORDS, speak, spokenText, voiceName, wordCount } from "./voice.mjs";
-import { lockNag, LEVEL_WORDS, askCovered, cleanWants, poolShows, saysBusy, RETRY_AFTER_JOIN_DAYS, FREE_PER_DAY, VIP_FREE_PER_DAY, isSelfieFolder, packRefusal, buildPool, poolForFan, isFirstBuyer, freeTalkRun, sincePaidRun, lockedStall, stallDue, priceAnswers, poolItem, MAX_FREE_STREAK, VIP_MAX_FREE_STREAK, FREE_PER_HOUR, VIP_FREE_PER_HOUR, notBuyingRefusal, paidCandidates, photoRefusal, priceAnchorUsd, pickSet, pickPhoto, profileText,salesHistory, turnsAwayMoney, sendsHimAway, saysGoodbye, raisesPaying, saysCannotPay, begsFreeUnlock, explainsUnlock, unlockExplanations, mentionsTip, tipInvites, hasTipped, asksForSelfie } from "./sales.mjs";
+import { lockNag, LEVEL_WORDS, askCovered, cleanWants, poolShows, saysBusy, RETRY_AFTER_JOIN_DAYS, FREE_PER_DAY, VIP_FREE_PER_DAY, isSelfieFolder, packRefusal, buildPool, poolForFan, isFirstBuyer, freeTalkRun, sincePaidRun, lockedStall, stallDue, priceAnswers, poolItem, MAX_FREE_STREAK, VIP_MAX_FREE_STREAK, FREE_PER_HOUR, VIP_FREE_PER_HOUR, notBuyingRefusal, paidCandidates, photoRefusal, priceAnchorUsd, pickSet, pickPhoto, profileText,salesHistory, turnsAwayMoney, sendsHimAway, saysGoodbye, raisesPaying, saysCannotPay, begsFreeUnlock, explainsUnlock, unlockExplanations, mentionsTip, tipInvites, hasTipped, asksForSelfie, cannotOpen, explainsPayment, payExplanations } from "./sales.mjs";
 
 const none = { type: "object", properties: {}, additionalProperties: false };
 
@@ -330,8 +330,10 @@ const firstUnlockPrice = (priceUsd) =>
 const PAID_FAN_LADDER_TEXT =
   `He has paid you before, so the $3 to $${FIRST_UNLOCK_MAX_USD} first-unlock price is over: a stack of cheap locks looks low-value. ` +
   `Offer one whole set of several photos for about $8 to $10 (send_ppv_pack), or a single above $${FIRST_UNLOCK_MAX_USD}.`;
+// 48 h review, 12 Dec 2026: the hold passed on the second call, and a spender still got six singles at $3-6 (compact-wildcat-362).
+// It is a wall now; the price goes out only when his own last lines say a price is too much or he is short.
 const paidFanLadder = (priceUsd) =>
-  `Not sent: $${priceUsd} is first-unlock money. ${PAID_FAN_LADDER_TEXT} Only if he has just objected to a price or hinted at his budget, call it again with this price and it goes out.`;
+  `Not sent: $${priceUsd} is first-unlock money. ${PAID_FAN_LADDER_TEXT} Calling it again with this price is refused again; it only goes out when he himself has just said a price is too much or that he is short.`;
 const CHAT_CACHE_MS = 5_000; // one chat read serves the guards of one draft (9 Dec 2026)
 const HOT_NO_OFFER =
   "Not sent: he is hot right now (read his last lines) and you are answering in words only. A hot fan is never left without a priced step, " +
@@ -360,7 +362,7 @@ export const announcesPhoto = (text) => HANDS_OVER.test(String(text ?? "")) ||
  * of his own (Fanvue's icebreaker button is not his words) her line is English.
  */
 const SERBIAN_CYRILLIC = /[јљњђћџѓќѕ]/iu; // letters Bulgarian and Russian do not have
-const SERBIAN_STRONG = /(?<!\p{L})(ovo|ovu|ova|ovde|ovdje|ovakv\p{L}*|evo|tebe|tebi|tvoj\p{L}*|jesi|nisam|nisi|ajde|hajde|hvala|lep|lepa|lepo|lep[sš]\p{L}*|lijep\p{L}*|slika|slike|sliku|mastu|[sš]ta|gde|gdje|kako|nije|ne[sš]to|bre|jel|po[cč]etak|ostalo|[ćc]u[tš]\p{L}*|ću)(?!\p{L})/iu;
+const SERBIAN_STRONG = /(?<!\p{L})(ovo|ovu|ova|ovde|ovdje|ovako|ovakv\p{L}*|evo|tebe|tebi|tvoj\p{L}*|jesi|nisam|nisi|ajde|hajde|hvala|lep|lepa|lepo|lep[sš]\p{L}*|lijep\p{L}*|slika|slike|sliku|mastu|[sš]ta|gde|gdje|kako|nije|ne[sš]to|bre|jel|po[cč]etak|ostalo|[ćc]u[tš]\p{L}*|ću)(?!\p{L})/iu;
 const SERBIAN_WEAK = /(?<!\p{L})(ali|samo|sam|za|sta|malo|jo[sš]|ba[sš]|moj|moja|sutra|no[ćc]|ve[čc]e)(?!\p{L})/giu;
 const BALKAN_FAN = /(?<!\p{L})(cao|[ćč]ao|zdravo|ej|hej|kakva|kakav|alo|bok|sta|[sš]ta|kako|jesi|jel|bre|brate|lepa|lijepa|dobro|dobar|hvala|molim|volim|mogu|mo[zž]e|nisam|nemam|imam|ho[cć]u|slika|slike|po[sš]alji|gde|gdje|ovde|ljubavi|du[sš]o|laku|jutro|ve[čc]e|nije|tebi|tebe|pi[sš]e[sš]|ba[sš]|vidim|mace|maco|ajde)(?!\p{L})|đ/iu;
 const OTHER_FOREIGN = /(?<!\p{L})(ich|du|bin|ist|und|mir|nicht|dein\p{L}*|hola|que|qué|estás|tú|eres|muy|ciao|sono|bonjour|salut|suis|toi)(?!\p{L})/giu;
@@ -368,7 +370,7 @@ const looksSerbian = (line) => SERBIAN_CYRILLIC.test(line) || SERBIAN_STRONG.tes
 
 // Owner, 10 Dec 2026: "only the opener should be in english but if the person writes in any other language we continue in theirs
 // language". The words that mark his newest line as another language, and hers as plain English.
-const FOREIGN_WORDS = /(?<!\p{L})(hola|que|qué|quiero|tienes|estás|estas|como|cómo|eres|muy|bien|gracias|contigo|hermosa|guapa|ich|du|bist|ist|und|nicht|dir|mir|dich|wie|gehts|geht|danke|schön|süß|bonjour|salut|merci|suis|toi|tu|ciao|sono|sei|stai|grazie|bella|você|voce|tudo|obrigado)(?!\p{L})/giu;
+const FOREIGN_WORDS = /(?<!\p{L})(hola|que|qué|quiero|tienes|estás|estas|como|cómo|eres|muy|bien|gracias|contigo|hermosa|guapa|ich|du|bist|ist|und|nicht|dir|mir|dich|wie|gehts|geht|danke|schön|süß|dein\p{L}*|mein\p{L}*|auch|aber|mehr|sehr|heute|hast|bonjour|salut|merci|suis|toi|tu|ciao|sono|sei|stai|grazie|bella|você|voce|tudo|obrigado)(?!\p{L})/giu;
 const ENGLISH_WORDS = /(?<!\p{L})(you|your|the|what|how|are|that|this|with|for|just|and|something|about|really|tell|i'm|my)(?!\p{L})/giu;
 const count = (line, words) => line.match(words)?.length ?? 0;
 const notEnglish = (line) =>
@@ -388,11 +390,15 @@ export function languageProblem(messages, fanUuid, line) {
     .filter((t) => t && !isIcebreaker(t));
   if (!his.length) return looksSerbian(text) || (text.match(OTHER_FOREIGN)?.length ?? 0) >= 2 ? "no_words" : null;
   if (looksSerbian(text) && !his.some((t) => BALKAN_FAN.test(t) || SERBIAN_CYRILLIC.test(t))) return "not_serbian";
-  return notEnglish(his[0]) && plainEnglish(text) ? "not_his" : null;
+  if (notEnglish(his[0]) && plainEnglish(text)) return "not_his";
+  // 48 h review, 12 Dec 2026: a fan who writes English got German replies and a German caption. Another language is his to start.
+  const foreign = (t) => count(t, FOREIGN_WORDS) >= 2 && count(t, ENGLISH_WORDS) === 0;
+  return foreign(text) && plainEnglish(his[0]) && !his.some((t) => count(t, FOREIGN_WORDS) >= 2) ? "he_english" : null;
 }
 const WRONG_LANGUAGE = {
   no_words: "Not sent: he has not written any words of his own yet, so write in English (the icebreaker button is not his words). Rewrite the line in English and call it again.",
   not_serbian: "Not sent: your line is in Serbian or Macedonian and he has never written that. Write it in the language of his own messages, English if unsure, and call it again.",
+  he_english: "Not sent: he writes to you in English and your line is in another language he has never written. Write it in English and call it again.",
   not_his: "Not sent: his last message is not in English and your line is. Only the opener is English: write it in the language of his own message and call it again.",
 };
 
@@ -507,7 +513,7 @@ export const WARM =
   /(sex|sexy|sexi|seksi|hot\b|horny|naked|nude|kiss|lick|boobs|tits|ass\b|pussy|cock|dick|cum\b|wet\b|bed\b|body|beautiful|gorgeous|pretty|cute|stunning|sweet|babe|baby|darling|princess|love you|i love|miss you|want you|need you|wish i|touch|lep[ao]|lijep|prelep|zgodn|slatk|ljub|poljub|volim|gotivim|želim te|zelim te|hoću te|hocu te|nedostaj|napaljen|uzbu|drka|pick|guz|sis[eau]|kurac|kita|jeb|krevet|gol[aeu]?\b|mazim|maz|guapa|bonita|preciosa|hermosa|me gustas|te quiero|cari[ñn]o|besos?|amor|reina|nena|schön|süß|bella|❤|😍|🔥|😘|💋|🥰|😈|🍑|💦|🤤)/iu;
 // Owner, 6 Dec 2026: explicit heat in his own words, in the languages fans write. A fan who writes like this is asking for the sale.
 export const HOT =
-  /(horny|turned on|so hard|hard for|rock hard|naked|nudes?\b|pussy|\bcock|\bdick|\bcum|\bwet\b|boobs|\btits?\b|titties|\bass\b|booty|fuck|\bsuck|\blick|jerk(ing)? off|stroking|gooning|masturbat|napaljen|pi[cč]i[cč]|\bli[zž](em|e[sš]|ao|ati)\b|se di[zž]e|uzbu[dđ]|drka|di[zž]e mi|digao|tvrd|pi[cč]k|pizd|guz|\bsis[eaui]|kurac|kur[cč]i|jeb|svr[sš]|\bgol[au]\b|geil|nackt|titten|muschi|schwanz|caliente|cachond|\btetas|\bculo|co[ñn]o|\bpolla|\bverga|desnuda|\bnuda\b|cazzo|\bfiga|ga[cć]ic|bez (majice|brusa|brushaltera|ode[cć]e|ve[sš]a)|skin(i|em|e[sš]|uo|ula|uti) (se\b|majic|sve\b|nepotrebn)|topless|take (it|them|your \w+) off|take off your|without (a |your )?(shirt|top|bra|clothes)|sin (ropa|camiseta|sost[eé]n)|qu[ií]tate|ohne (shirt|kleidung)|🍆|💦|🍑|🤤)/iu;
+  /(horny|turned on|so hard|hard for|rock hard|naked|nudes?\b|pussy|\bcock|\bdick|\bcum|\bwet\b|boobs|\btits?\b|titties|\bass\b|booty|fuck|\bsuck|\blick|jerk(ing)? off|stroking|gooning|masturbat|napaljen|pi[cč]i[cč]|\bli[zž](em|e[sš]|ao|ati)\b|se di[zž]e|uzbu[dđ]|drka|di[zž]e mi|digao|tvrd|pi[cč]k|pizd|guz|\bsis[eaui]|kurac|kur[cč]i|jeb|svr[sš]|\bgol[au]\b|geil|nackt|titten|muschi|schwanz|caliente|cachond|\btetas|\bculo|co[ñn]o|\bpolla|\bverga|desnuda|\bnuda\b|cazzo|\bfiga|ga[cć]ic|bez (majice|brusa|brushaltera|ode[cć]e|ve[sš]a)|skin(i|em|e[sš]|uo|ula|uti) (se\b|majic|sve\b|nepotrebn)|topless|want(s)? (you|u) (right now|rn|now|so bad|so much|badly)|need (you|u) (right now|rn|now|so bad|badly)|\bi want (you|u)\b(?! to\b)|comerte|te com(o|er[ií]a)\b|te deseo|follar|ich will dich|ho[cć]u te\b|[zž]elim te\b|take (it|them|your \w+) off|take off your|without (a |your )?(shirt|top|bra|clothes)|sin (ropa|camiseta|sost[eé]n)|qu[ií]tate|ohne (shirt|kleidung)|🍆|💦|🍑|🤤)/iu;
 export const isHot = (text) => HOT.test(String(text ?? ""));
 const CONTACT_ASK =
   /(other (channel|app|platform)|another (channel|app|platform)|whats ?app|telegram|snap(chat)?|insta(gram)?|your (number|phone|email)|talk (somewhere|outside|elsewhere|through)|drug[ai] (kanal|aplikacij)|broj telefona|tvoj broj|viber)/iu;
@@ -1154,10 +1160,26 @@ export class JobTools {
       }
     }
 
+    // 48 h review, 12 Dec 2026: "I can't open it" / "I'm not premium" got "just tap it". Held once: the price and how it opens, plainly.
+    if (!this.research && !this.thanks && !this.openHelpNudged && !explainsPayment(text)) {
+      const chat = await this.readChat(SALES_HISTORY_MESSAGES).catch(() => null);
+      const his = chat ? newFanMessages(chat, fanUuid) : "";
+      if (chat && cannotOpen(his) && !begsFreeUnlock(his) && !saysCannotPay(his) && payExplanations(chat, fanUuid, this.now()) === 0) {
+        const open = (await this.#history(chat).catch(() => null))?.open?.[0];
+        if (open) {
+          this.openHelpNudged = true;
+          return refuse(
+            `Not sent: he says he cannot open or see your locked photo, so he does not know it opens by paying. "Just tap it" leaves him stuck. Tell him once, plainly and warmly, in his language: it is locked, it costs $${open.usd}, and it opens when he taps it and pays with a card on Fanvue (no subscription or premium needed). ` +
+              "Never call it free or already sent, no second lock in this reply. Put that in your line and call send_reply again.",
+          );
+        }
+      }
+    }
+
     // 5 Dec 2026: no unasked reminder of a locked photo. Refused twice at most, so he is never left unanswered.
     if (!this.paidSent && !this.thanks && !this.research && (this.lockNagRefusals ??= 0) < 2) {
       const chat = await this.readChat(SALES_HISTORY_MESSAGES).catch(() => null);
-      if (chat && lockNag(chat, fanUuid, text, this.now())) {
+      if (chat && !cannotOpen(newFanMessages(chat, fanUuid)) && lockNag(chat, fanUuid, text, this.now())) {
         this.lockNagRefusals += 1;
         return refuse("Not sent: your line reminds him of a locked photo and he did not bring it up. Reminders never sold; they read as \"always about money\". Answer what he just said and leave the locked one, unlocking and paying out of it completely, then call send_reply again.");
       }
@@ -1791,10 +1813,8 @@ export class JobTools {
     if (ready) {
       const held = this.#paidHold(messages, history, text, priceUsd) ?? this.#cheapHold(history, priceUsd);
       if (held) return refuse(held);
-      if (history.paidBefore && priceUsd <= FIRST_UNLOCK_MAX_USD && !retryPaid && !this.ladderNudged) {
-        this.ladderNudged = true;
+      if (history.paidBefore && priceUsd <= FIRST_UNLOCK_MAX_USD && !retryPaid && !saysCannotPay(hisRecentLines(messages, fanUuid, 3).join("\n")))
         return refuse(paidFanLadder(priceUsd));
-      }
     }
     const pool = await this.#getPool();
     if (ready) return this.#sendPicked(ready, text, priceUsd, pool);
@@ -1870,6 +1890,11 @@ export class JobTools {
     if (discountClaim(text) && !(history.lastOfferUsd != null && priceUsd < history.lastOfferUsd))
       return `Not sent: the caption promises a discount, but $${priceUsd} is not lower than his last offer${history.lastOfferUsd != null ? ` ($${history.lastOfferUsd})` : ""}. A discount he cannot see costs trust. Price it lower than that, or drop the discount words, and call it again.`;
     const his = newFanMessages(messages, this.fanUuid);
+    // 48 h review, 12 Dec 2026: a fan who wrote "I can't see it" got nine locks in two hours. A new lock is not the answer. Held once.
+    if (!this.openLockNudged && cannotOpen(his) && history.open?.length) {
+      this.openLockNudged = true;
+      return `Not sent: he says he cannot open or see the locked photo he already has, and another lock on top does not help him. Tell him in words (send_reply) that it costs $${history.open[0].usd} and opens when he taps it and pays with a card. Once he has it open, or asks for another one, call this again.`;
+    }
     // A brand-new fan (his first message under 10 minutes ago) gets a real exchange first, even when he is hot, unless he asks for it.
     const firstHis = Math.min(...messages.filter((m) => m.sender?.uuid === this.fanUuid).map((m) => Date.parse(m.sentAt) || Infinity));
     // Owner, 6 Dec 2026: heat counts like an ask, so a hot newcomer is sold to from her second reply on.
