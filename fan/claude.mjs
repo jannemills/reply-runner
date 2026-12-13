@@ -169,7 +169,10 @@ async function runAgentOnce({ model, system, prompt, toolNames, mcpUrl, mcpKey }
   const result = await runClaude({
     model, system, prompt, effort,
     mcpServers: { chat: { type: "http", url: mcpUrl, headers: { "x-tool-key": mcpKey } } },
-    allowedTools: toolNames.map((name) => `mcp__chat__${name}`),
+    // Owner, 14 Dec 2026: a fan asked about the Barič tragedy (national mourning) and the replier said it had not followed the news.
+    // WebSearch lets it look up current events when a fan brings them up; the prompt limits queries to the event itself.
+    tools: ["WebSearch"],
+    allowedTools: [...toolNames.map((name) => `mcp__chat__${name}`), "WebSearch"],
     // Review, 26 Nov 2026: tool refusals (photo caps, announced photo, sell reminder) each use a turn; at 5 a $0 fan's job ran out
     // before anything was sent and failed every time for 3.5 hours. More room, still bounded.
     maxTurns: /haiku/i.test(model) ? 12 : /sonnet/i.test(model) ? 15 : 18, // 27 Nov: room for the sell checks; 29 Nov: +2 for pick-then-price
