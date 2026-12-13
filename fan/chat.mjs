@@ -98,6 +98,31 @@ function ownLine(m, now) {
 }
 
 /** A message Andrea typed herself: a plain one-to-one message sent from no app (owner, 6 Nov 2026: her style is the one to copy). */
+/**
+ * Owner, 14 Dec 2026 (vivid-prawn-53): "all the messages are in the same tone, same style, there's no dynamic". Her last bot
+ * replies are checked for one shape repeated (an "x.. y" quip, no emoji, never a question, never a burst, the same length) and
+ * a note names the rut so this reply breaks it. Returns null when her replies already vary.
+ */
+export const RUT_WINDOW = 8;
+export function styleRut(newestFirst, fanUuid) {
+  const lines = newestFirst
+    .filter((m) => !isAutomatedOrBroadcast(m) && m.sender?.uuid !== fanUuid && !m.hasMedia && m.appUuid != null && (m.text ?? "").trim())
+    .slice(0, RUT_WINDOW)
+    .map((m) => m.text.trim());
+  if (lines.length < 6) return null;
+  const share = (test) => lines.filter(test).length / lines.length;
+  const emoji = /\p{Extended_Pictographic}/u;
+  const ruts = [];
+  if (share((t) => /\w\.\.\s/.test(t) && !/\.\.\.$/.test(t)) >= 0.5) ruts.push('the same "remark.. twist" shape with ".." in the middle');
+  if (share((t) => !emoji.test(t)) >= 0.85) ruts.push("no emoji at all");
+  if (share((t) => !/\?/.test(t)) >= 0.85) ruts.push("not one question back to him");
+  if (share((t) => !/!|\b(omg|wow+|noo+|yess+|haha+|hahah+|aww+)\b|(\w)\2\2/i.test(t)) >= 0.85) ruts.push("no excitement, surprise or laughter, only dry wit");
+  const lens = lines.map((t) => t.split(/\s+/).length);
+  if (Math.max(...lens) - Math.min(...lens) <= 6 && Math.min(...lens) >= 4) ruts.push(`always ${Math.min(...lens)}-${Math.max(...lens)} words, never a one-word reaction`);
+  if (ruts.length < 2) return null;
+  return `Your last ${lines.length} replies to him all read the same: ${ruts.join("; ")}. To him that is one flat voice, a bot. This reply must sound like another moment of the same girl: pick a different mood than your recent lines (excited, curious, flirty, soft, silly, a little jealous or bored, a one-word or one-emoji reaction, a real question about him, a piece of your day or a feeling) and a different shape (shorter or longer, a burst of two short messages, emoji where a girl would use them). Still her style, still the rules; just not that shape again.`;
+}
+
 const typedByHer = (m) => m.type === "SINGLE_RECIPIENT" && m.appUuid === null;
 
 /** When Andrea last typed in this chat herself (ms), or 0. Chat review, 14 Nov 2026: the bot answered seconds after her. */
