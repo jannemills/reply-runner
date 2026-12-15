@@ -10,6 +10,26 @@ const WELCOME = /^AUTOMATED_(NEW_(FOLLOWER|SUBSCRIBER|FREE_TRIAL)|RE_?SUBSCRIBED
 /** He followed, subscribed or came back in the last 48 hours (Fanvue's welcome automation says so): he is waiting right now (owner, 28 Nov 2026). */
 export const justJoined = (messages, now = Date.now()) => messages.some((m) => WELCOME.test(String(m.type ?? "")) && now - Date.parse(m.sentAt) < 48 * 3600_000);
 
+/**
+ * Owner, 16 Dec 2026: "when an incomer comes (follower or subscriber) we don't sell for the first 24 hours, we get to know each
+ * other, engage, connect. But no hard rule: if he wants to see us or intends it, we sell." This is the first day of a newcomer.
+ */
+export const GET_TO_KNOW_MS = 24 * 3600_000;
+/**
+ * When he arrived (ms): Fanvue's newest welcome automation (follow, subscribe, free trial, re-subscribe); in a chat read whole
+ * (`complete`) with none, the oldest message. 0 when unknown.
+ */
+export function arrivedAt(newestFirst, complete = false) {
+  const welcome = newestFirst.find((m) => WELCOME.test(String(m.type ?? "")));
+  if (welcome) return Date.parse(welcome.sentAt) || 0;
+  return complete && newestFirst.length ? Date.parse(newestFirst.at(-1).sentAt) || 0 : 0;
+}
+/** True while he is in his first day with her (GET_TO_KNOW_MS since he arrived). */
+export const inFirstDay = (newestFirst, now = Date.now(), complete = false) => {
+  const at = arrivedAt(newestFirst, complete);
+  return at > 0 && now - at < GET_TO_KNOW_MS;
+};
+
 const RE_SUBSCRIBED = /^AUTOMATED_RE_?SUBSCRIBED/;
 /**
  * When he subscribed again (ms), if that was in the last 48 hours and only automations and mass messages came after it; else 0.

@@ -26,6 +26,7 @@ import { replacementDue, withReplacement, ignoreLiftDue,
   herReplies,
   isAutomatedOrBroadcast,
   isIcebreaker,
+  inFirstDay,
 } from "./chat.mjs";
 import { withTypo } from "./typo.mjs";
 import { MAX_VOICE_WORDS, speak, spokenText, voiceName, wordCount } from "./voice.mjs";
@@ -84,7 +85,7 @@ export const TOOLS = [
         price_usd: { type: "integer", minimum: 3, description: "Only for kind paid, on the second call, after you saw the picked photo. No upper limit: the most you judge he will pay for exactly that photo." },
         nude: { type: "boolean", description: "True only if the chat already promised him a nude." },
         wants: { type: "array", maxItems: 3, items: { type: "string" }, description: "What he asked to see, as one to three plain English keywords (for example \"ass\", \"breasts\", \"face\", \"wet\", \"lingerie\", \"legs\", \"kitchen\"). Leave out when he asked for nothing specific." },
-        his_ask: { type: "string", description: "Only for kind paid to a fan who never paid: if he asked to see you, said yes to your tease or got hot in words the system missed, copy those exact words of his here. Leave out when he is only chatting." },
+        his_ask: { type: "string", description: "Only for kind paid to a fan who never paid (above all a newcomer in his first day): if he asked to see you, said yes to your tease, got hot or showed he means to pay or unlock, in words the system missed, copy those exact words of his here. Leave out when he is only chatting." },
       },
       required: ["kind", "text"],
       additionalProperties: false,
@@ -339,6 +340,16 @@ const HOT_NO_OFFER =
   "Not sent: he is hot right now (read his last lines) and you are answering in words only. A hot fan is never left without a priced step, " +
   "a new fan included: call send_photo kind paid NOW, before any send_reply, with a few words that answer what he just said as its caption " +
   "(a fan who never paid: one single at $3-5; a buyer: at or above his level). Only if the photo tool refuses, or he is sad, cannot pay or is leaving, call send_reply again and it goes out.";
+// Owner, 16 Dec 2026: "when an incomer comes (follower or subscriber) we don't sell for the first 24 hours, we wait to get to know
+// each other, engage, connect. But there shouldn't be a hard rule: if someone wants to see us or intends it, we could sell." And
+// "the autoreplier should be smart". A never-paid fan in his first day gets no paid step while he only chats; his own ask, paying
+// talk, heat or a yes to her tease opens it at once (the word lists, or the model quoting his real words in his_ask).
+const GET_TO_KNOW =
+  "Not sent: he arrived less than a day ago, has never paid, and so far he is only chatting: no ask to see you, no paying talk, no heat. " +
+  "His first day is for getting to know each other: answer him in your own words, ask about him, give him a piece of you, flirt lightly; " +
+  "a free photo is fine where it fits. Judge him from his own words, not from the clock: the moment he wants to see you, says yes to your tease, " +
+  "gets hot or shows he means to pay or unlock, the small first unlock goes out in that reply. If he already did that in words the system missed, " +
+  "call send_photo again with his exact words in his_ask and it goes out. Otherwise no lock today and no hint at one.";
 const FIRST_REPLY_NO_PHOTO =
   "Not sent: this is your first reply to him. A photo as the first answer reads like a bot. Answer what he wrote with send_reply, " +
   "in your own words, like a person texting back; no photo, no price. The first photo comes later, where it fits the chat.";
@@ -792,6 +803,24 @@ export class JobTools {
     return this.earlyPaidKnown;
   }
 
+  /**
+   * Owner, 16 Dec 2026: true while a never-paid newcomer (not a VIP) is in his first day and has shown no wish to see her or to pay:
+   * no ask, no paying talk, no heat, no yes to her tease in any of his messages. Then no paid step, and no reminder pushes one.
+   */
+  async #gettingToKnow() {
+    if (this.vip || this.thanks || this.research) return false;
+    this.gettingToKnowKnown ??= this.readChat(SALES_HISTORY_MESSAGES)
+      .then(async (chat) => {
+        if (!inFirstDay(chat, this.now(), chat.length < SALES_HISTORY_MESSAGES)) return false;
+        const hisText = chat.filter((m) => m.sender?.uuid === this.fanUuid && m.text).map((m) => m.text).join("\n");
+        if (asksForPhoto(hisText) || raisesPaying(hisText) || isHot(hisText) || acceptsHerTease(chat, this.fanUuid)) return false;
+        const insights = await this.api.getFanInsights(this.fanUuid).catch(() => null);
+        return isFirstBuyer(insights, await this.#history(chat), this.vip);
+      })
+      .catch(() => false);
+    return this.gettingToKnowKnown;
+  }
+
   /** The model's quote of his ask (his_ask) counts only if those words are really in his recent messages. */
   async #quotesHisAsk(quote) {
     const q = String(quote ?? "").toLowerCase().replace(/\s+/g, " ").trim();
@@ -842,6 +871,8 @@ export class JobTools {
     const lines = [];
     if (await this.#photoAskOpen()) lines.push("He asked to see you and there are photos for him: answer his ask with a photo (send_photo or send_ppv_pack, your words as its caption), called before any send_reply.");
     else if (await this.#hotOpen()) lines.push("He is hot right now: give him a priced step in this reply. Call send_photo kind paid first, before any send_reply, with a few words answering him as its caption (a fan who never paid: one single at $3-5; a buyer: at or above his level). Words only if he is sad, cannot pay or is leaving.");
+    else if (await this.#gettingToKnow())
+      lines.push("He arrived less than a day ago, has never paid and is only chatting: today is for getting to know each other. No paid photo and no hint at one; answer him, ask about him, give him a piece of you, flirt lightly, a free photo where it fits. The moment he asks to see you, gets hot or shows he means to pay, the small first unlock ($3-5) goes out in that reply (put his exact words in his_ask if the system missed them).");
     else if (!this.vip) {
       const limit = this.rules.freeTalkMaxReplies ?? 12;
       const chat = await this.readChat(SALES_HISTORY_MESSAGES).catch(() => null);
@@ -981,7 +1012,7 @@ export class JobTools {
       return refuse("The chat changed. Do not reply. Stop here.");
     }
 
-    const text = finalText(reply);
+    let text = finalText(reply);
     if (!text) return refuse("Refused: no links, no mention of AI, and at most 600 characters. Rewrite it without those.");
 
     // Owner, 27 Nov 2026: money is never turned away and a fan who is writing is never sent away.
@@ -1052,7 +1083,7 @@ export class JobTools {
 
     // Sales check, 28 Nov 2026: next to a locked offer he did not open, he kept writing and she kept answering in words about the
     // locked one. Once per job, while the stall is short (lockedStall/stallDue), and only when a smaller single may go out right now.
-    if (!firstReply && !this.photoSent && !this.photoTried && !this.followUp && !this.thanks && !this.noSale && !this.noOffers && !this.research && !this.stallNudged) {
+    if (!firstReply && !this.photoSent && !this.photoTried && !this.followUp && !this.thanks && !this.noSale && !this.noOffers && !this.research && !this.stallNudged && !(await this.#gettingToKnow())) {
       const chat = await this.readChat(SALES_HISTORY_MESSAGES).catch(() => null);
       const stall = chat ? lockedStall(chat, fanUuid, this.now()) : null;
       if (stallDue(stall)) {
@@ -1075,7 +1106,7 @@ export class JobTools {
 
     // A fan who never paid must not get endless free text (owner, 15 Nov 2026: 14 hours of free sexting, no sale). After many text
     // replies with no photo, the next step is the small first unlock; one refusal, then the reply may go out so he is never left unanswered.
-    if (!firstReply && !this.photoSent && !this.followUp && !this.thanks && !this.noSale && !this.noOffers && !this.research && !this.vip && !this.freeTalkNudged) {
+    if (!firstReply && !this.photoSent && !this.followUp && !this.thanks && !this.noSale && !this.noOffers && !this.research && !this.vip && !this.freeTalkNudged && !(await this.#gettingToKnow())) {
       const limit = this.rules.freeTalkMaxReplies ?? 12;
       const chat = await this.readChat(SALES_HISTORY_MESSAGES).catch(() => null);
       if (chat && freeTalkRun(chat, this.fanUuid) >= limit) {
@@ -1096,7 +1127,7 @@ export class JobTools {
     // Review, 24 Nov 2026 (12 hours): long warm chats with buyers got no priced step for 35-80 messages. Once, when about
     // buyerTalkMaxReplies of her messages went out since her newest paid one and a paid offer is allowed now, remind the model.
     // Review, 25 Nov 2026 ("we sell very less even to hot fans"): VIPs and fans who never paid get the reminder too, after 10 messages.
-    if (!firstReply && !this.photoSent && !this.followUp && !this.thanks && !this.noSale && !this.noOffers && !this.research && !this.buyerTalkNudged && !this.freeTalkNudged) {
+    if (!firstReply && !this.photoSent && !this.followUp && !this.thanks && !this.noSale && !this.noOffers && !this.research && !this.buyerTalkNudged && !this.freeTalkNudged && !(await this.#gettingToKnow())) {
       const base = this.rules.buyerTalkMaxReplies ?? 10;
       const chat = await this.readChat(SALES_HISTORY_MESSAGES).catch(() => null);
       const notesNow = chat ? await api.getNotes(fanUuid).catch(() => null) : null;
@@ -1752,6 +1783,8 @@ export class JobTools {
       const early = await this.#tooEarlyForPaid();
       // Owner, 10 Dec 2026 (newcomer funnel): the light-fan wait is a wall, not a nudge; the 2-message rule stays held once.
       if (early === "light" && !(await this.#quotesHisAsk(args.his_ask))) return refuse(LIGHT_FAN_WAIT);
+      // Owner, 16 Dec 2026: a quiet newcomer's first day is for getting to know each other; his own words open it.
+      if ((await this.#gettingToKnow()) && !(await this.#quotesHisAsk(args.his_ask))) return refuse(GET_TO_KNOW);
       if (early === "early" && !this.earlyPaidNudged) {
         this.earlyPaidNudged = true;
         return refuse(EARLY_PAID);
