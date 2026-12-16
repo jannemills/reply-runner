@@ -143,7 +143,7 @@ export const TOOLS = [
   {
     name: "send_free_ppv",
     description:
-      "Only for a fan the owner gives paid photos for free, to win his tips (owner, 17 Dec 2026). Sends him, UNLOCKED and with no price, either one photo from the paid \"ppv\" stock (set: false) or one whole \"ppv N\" set in one message (set: true), picked for you, unseen by him. One call sends. At most one such gift every 3 hours, sooner only after he tipped since the last one. Caption: a few warm or playful words; never a price, never the word tip, never \"for free\". It may be refused; the result says why.",
+      "Only for a fan the owner gives paid photos for free, to win his tips (owner, 17 Dec 2026). Sends him, UNLOCKED and with no price, either one photo from the paid \"ppv\" stock (set: false) or one whole \"ppv N\" set in one message (set: true), picked for you, unseen by him. One call sends. No time limit between gifts (owner, 17 Dec 2026: send a lot so he tips a lot); one photo message per reply. Caption: a few warm or playful words; never a price, never the word tip, never \"for free\". It may be refused; the result says why.",
     inputSchema: {
       type: "object",
       properties: {
@@ -225,7 +225,6 @@ export const TOOLS = [
 // Research chats with creators we follow: read, take notes, reply. Nothing that sells, hands over or touches lists.
 /** Owner, 17 Dec 2026: send_free_ppv is offered only to a fan on FREE_PPV_FAN_UUIDS. */
 export const toolsFor = (freePpv) => TOOLS.filter((t) => freePpv || t.name !== "send_free_ppv");
-const FREE_PPV_GAP_MS = 3 * 3600_000;
 
 export const RESEARCH_TOOLS = TOOLS.filter((t) => ["read_chat", "read_memory", "save_memory", "send_reply"].includes(t.name));
 
@@ -1194,7 +1193,7 @@ export class JobTools {
 
     // Owner, 8 Dec 2026: each fan hears once that a tip always gets him a photo; a second time reads like asking for money.
     // A fan who already tips may still get the tip line when he hesitates. Refused once.
-    if (!this.thanks && !this.research && !this.tipRepeatNudged && mentionsTip(text)) {
+    if (!this.thanks && !this.research && !this.freePpv && !this.tipRepeatNudged && mentionsTip(text)) { // a free-ppv fan is nudged for tips often (owner, 17 Dec 2026)
       const chat = await this.readChat(SALES_HISTORY_MESSAGES).catch(() => null);
       if (chat && tipInvites(chat, fanUuid) >= 1 && !hasTipped(chat, fanUuid)) {
         this.tipRepeatNudged = true;
@@ -1614,7 +1613,7 @@ export class JobTools {
 
   /**
    * Owner, 17 Dec 2026 (vivid-prawn-53: "all the ppv and ppv folder sets are now free for him ... we should gain as much tips as we
-   * can"): one ppv photo or one whole ppv set, unlocked, at most every 3 hours unless he tipped since the last gift.
+   * can"): one ppv photo or one whole ppv set, unlocked. Owner, 17 Dec 2026 (later): no 3-hour gap, "we can send a lot so he sends tip".
    */
   async #sendFreePpv(args) {
     const { api, fanUuid } = this;
@@ -1642,17 +1641,6 @@ export class JobTools {
     const pool = await this.#getPool();
     if (!pool) return refuse("The photo stock could not be read this time. Send no photo; answer him in words.");
     const paidStock = (u) => pool.ppvIds.has(u) || !!pool.setIds?.has(u);
-    // Newest first: his tip after the last gift opens the next one at once.
-    for (const m of messages) {
-      if (m.sender?.uuid === fanUuid) {
-        if (m.type === "TIP") break;
-        continue;
-      }
-      if (m.pricing || !(m.mediaUuids ?? []).some(paidStock)) continue;
-      const left = FREE_PPV_GAP_MS - (this.now() - (Date.parse(m.sentAt) || 0));
-      if (left > 0) return refuse(`Not sent: he got an unlocked ppv gift less than 3 hours ago (next in about ${Math.ceil(left / 60_000)} min, or as soon as he tips). Keep the chat warm in words; if he asks for more, tease that more is coming.`);
-      break;
-    }
     const history = await this.#history(messages);
     const wants = cleanWants(args.wants);
     const nude = args.nude === true;
