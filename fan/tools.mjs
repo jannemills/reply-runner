@@ -141,6 +141,22 @@ export const TOOLS = [
     },
   },
   {
+    name: "send_free_ppv",
+    description:
+      "Only for a fan the owner gives paid photos for free, to win his tips (owner, 17 Dec 2026). Sends him, UNLOCKED and with no price, either one photo from the paid \"ppv\" stock (set: false) or one whole \"ppv N\" set in one message (set: true), picked for you, unseen by him. One call sends. At most one such gift every 3 hours, sooner only after he tipped since the last one. Caption: a few warm or playful words; never a price, never the word tip, never \"for free\". It may be refused; the result says why.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        set: { type: "boolean", description: "True for one whole ppv set, false for one ppv photo." },
+        text: { type: "string", description: "One short line that says nothing about what is in the photos." },
+        nude: { type: "boolean", description: "True only if the chat already promised him a nude." },
+        wants: { type: "array", maxItems: 3, items: { type: "string" }, description: "What he asked to see, as one to three plain English keywords. Leave out when he asked for nothing specific." },
+      },
+      required: ["set", "text"],
+      additionalProperties: false,
+    },
+  },
+  {
     name: "send_tip_photos",
     description:
       "Only in the reply to a tip (not a purchase): thank him with ONE photo he does not have, sent to him unlocked: from the paid \"ppv\" stock, or a free photo when no ppv photo is left for him (owner, 3 Dec 2026: a tip always gets a photo). A caption of a few words, no price, never says it is for the tip. Refused outside a tip thank-you.",
@@ -207,6 +223,10 @@ export const TOOLS = [
 ];
 
 // Research chats with creators we follow: read, take notes, reply. Nothing that sells, hands over or touches lists.
+/** Owner, 17 Dec 2026: send_free_ppv is offered only to a fan on FREE_PPV_FAN_UUIDS. */
+export const toolsFor = (freePpv) => TOOLS.filter((t) => freePpv || t.name !== "send_free_ppv");
+const FREE_PPV_GAP_MS = 3 * 3600_000;
+
 export const RESEARCH_TOOLS = TOOLS.filter((t) => ["read_chat", "read_memory", "save_memory", "send_reply"].includes(t.name));
 
 const DEFAULT_CHAT_MESSAGES = 30;
@@ -577,7 +597,7 @@ export class JobTools {
    * @param {string=} o.ignoreListUuid
    * @param {() => Promise<{ok: boolean, reason?: string}>} o.gate asks the Worker whether sending is still allowed (pause, daily cap)
    */
-  constructor({ api, fanUuid, newestUuid, followUp, retryOffer, freeHook, thanks, tipGift, noSale, noOffers, vip, trimChat, research, voice, speakFn, sendAt, rules, usaListUuid, ignoreListUuid, gate, lines, sleep, now, random }) {
+  constructor({ api, fanUuid, newestUuid, followUp, retryOffer, freeHook, thanks, tipGift, noSale, noOffers, freePpv, vip, trimChat, research, voice, speakFn, sendAt, rules, usaListUuid, ignoreListUuid, gate, lines, sleep, now, random }) {
     // fv-17 check, 28 Nov 2026: the same sentence went to several fans within hours. lines.check(hashes) says whether one of these
     // six-word runs went to any fan in the last 48 h; lines.add(hashes) records a sent reply. Only hashes leave the runner, never text.
     this.lines = lines ?? null;
@@ -597,6 +617,7 @@ export class JobTools {
     this.tipGift = !!tipGift; // owner, 19 Nov 2026: a tip earns photos, so the thank-you may carry up to three (free stock only since 28 Nov 2026)
     this.noSale = !!noSale;
     this.noOffers = !!noOffers;
+    this.freePpv = !!freePpv; // owner, 17 Dec 2026: his ppv photos and sets go to him unlocked, to win tips (FREE_PPV_FAN_UUIDS)
     this.vip = !!vip;
     this.trimChat = !!trimChat;
     this.sendAt = sendAt;
@@ -723,6 +744,9 @@ export class JobTools {
       case "send_selfie":
         if (await this.#firstReply()) return refuse(FIRST_REPLY_NO_PHOTO);
         return this.#exclusive("One photo message per reply. Stop here.", () => this.#sendSelfie(args), () => this.photoSent || this.momentSent);
+      case "send_free_ppv":
+        if (await this.#firstReply()) return refuse(FIRST_REPLY_NO_PHOTO);
+        return this.#exclusive("One photo message per reply. Stop here.", () => this.#sendFreePpv(args), () => this.photoSent || this.momentSent);
       case "send_tip_photos":
         return this.#exclusive("One photo message per reply. Stop here.", () => this.#sendTipPhotos(args), () => this.photoSent || this.momentSent);
       case "send_replacement_photos":
@@ -1586,6 +1610,75 @@ export class JobTools {
       seen.add(next);
     }
     return uuids;
+  }
+
+  /**
+   * Owner, 17 Dec 2026 (vivid-prawn-53: "all the ppv and ppv folder sets are now free for him ... we should gain as much tips as we
+   * can"): one ppv photo or one whole ppv set, unlocked, at most every 3 hours unless he tipped since the last gift.
+   */
+  async #sendFreePpv(args) {
+    const { api, fanUuid } = this;
+    if (!this.freePpv) return refuse("Not for this fan. Stop here.");
+    if (this.followUp) return refuse("No photos in a follow-up. Stop here.");
+    if (this.noSale) return refuse("He is sold nothing after a refund or chargeback. Stop here.");
+    if (this.thanks) return refuse("A tip is thanked with send_tip_photos. Stop here.");
+    if (isHandedOver(await api.getNotes(fanUuid), this.now())) return refuse("This chat is with a person. Stop here.");
+    const gate = await this.gate();
+    if (!gate.ok) return refuse(gate.reason ?? "Not allowed now. Stop here.");
+    const text = finalText(String(args.text ?? ""));
+    if (!text || text.length > 200 || text.includes("\n")) return refuse("Refused: one short line, at most 200 characters, no links, no mention of AI.");
+    if (/\btips?\b|\$|\bfree\b|besplatn|napojnic/i.test(text)) return refuse("Not sent: the caption names a tip, money or \"free\". Give it a few warm or playful words only and call it again.");
+    if (!this.momentClaimNudged && momentClaim(text)) {
+      this.momentClaimNudged = true;
+      return refuse("Not sent: the caption says the photo was just taken or made for him. Never claim that: give it a few neutral, playful words and call it again.");
+    }
+    const messages = await this.readChat(SALES_HISTORY_MESSAGES);
+    if (!this.#anchorOk(messages)) {
+      this.wroteAgain = true;
+      return refuse("The chat changed. Send nothing more. Stop here.");
+    }
+    const wrongLanguage = this.#languageRefusal(messages, text);
+    if (wrongLanguage) return refuse(wrongLanguage);
+    const pool = await this.#getPool();
+    if (!pool) return refuse("The photo stock could not be read this time. Send no photo; answer him in words.");
+    const paidStock = (u) => pool.ppvIds.has(u) || !!pool.setIds?.has(u);
+    // Newest first: his tip after the last gift opens the next one at once.
+    for (const m of messages) {
+      if (m.sender?.uuid === fanUuid) {
+        if (m.type === "TIP") break;
+        continue;
+      }
+      if (m.pricing || !(m.mediaUuids ?? []).some(paidStock)) continue;
+      const left = FREE_PPV_GAP_MS - (this.now() - (Date.parse(m.sentAt) || 0));
+      if (left > 0) return refuse(`Not sent: he got an unlocked ppv gift less than 3 hours ago (next in about ${Math.ceil(left / 60_000)} min, or as soon as he tips). Keep the chat warm in words; if he asks for more, tease that more is coming.`);
+      break;
+    }
+    const history = await this.#history(messages);
+    const wants = cleanWants(args.wants);
+    const nude = args.nude === true;
+    let uuids;
+    let what;
+    if (args.set === true) {
+      const pack = pickSet(pool, history, nude, this.random, wants);
+      if (!pack) return refuse("No ppv set is left for him. Call send_free_ppv with set false (one photo) instead.");
+      uuids = pack.preview ? [pack.preview, ...pack.photos] : pack.photos;
+      what = `one whole set of ${uuids.length} photo${uuids.length > 1 ? "s" : ""}${pack.set?.label ? ` ("${pack.set.label}", one scene and moment)` : ""}`;
+    } else {
+      const photo = pickPhoto(pool, "paid", history, nude, this.random, true, wants);
+      if (!photo) return refuse("No ppv photo is left for him. Try send_free_ppv with set true, or send a free photo with send_photo kind free.");
+      uuids = [photo];
+      what = "one ppv photo";
+    }
+    if (this.replied) await this.#wait(typingDelayMs(text));
+    await api.sendPhotos(fanUuid, text, uuids);
+    await this.#noteSent(uuids);
+    const newest = (await api.fetchMessages(fanUuid).catch(() => []))[0];
+    if (newest && newest.sender.uuid !== fanUuid) this.sentUuid = newest.uuid;
+    this.replied = true;
+    this.photoSent = true;
+    const map = poolShows(pool);
+    const shows = [...new Set(uuids.map((u) => map.get(u)).filter(Boolean))].slice(0, 3).join(" / ");
+    return ok(`Sent ${what}, unlocked, as a gift.${shows ? ` It shows: ${shows}. If he asks, say that truthfully in your own soft words.` : ""}`);
   }
 
   /**

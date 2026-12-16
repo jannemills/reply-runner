@@ -6,7 +6,7 @@ import { FALLBACK, runAgent, runFilter } from "./fan/claude.mjs";
 import { answeredSince, cameBackAt, freePhotoSince, herLastTypedAt, formatChat, isHandedOver, justJoined, lowSignalKind, needsReply, newCreatorMessages, newFanMessages, newestPersonal, reactedTo, researchNeedsReply, splitNotes, stillNewest, unansweredRuns, quietStarter, isIcebreaker, isEarlyChat, FAST_MODEL, styleRut } from "./fan/chat.mjs";
 import { classifyPhoto, fanPhotoMessages } from "./fan/vision.mjs";
 import { startToolServer } from "./fan/mcp.mjs";
-import { JobTools, RESEARCH_TOOLS, TOOLS } from "./fan/tools.mjs";
+import { JobTools, RESEARCH_TOOLS, toolsFor } from "./fan/tools.mjs";
 import { postBuyRetry } from "./fan/sales.mjs";
 
 const { JOB_ID, WORKER_URL, JOB_SECRET } = process.env;
@@ -277,6 +277,7 @@ if (jobRes.status === 404) {
       tipGift: thanks && !job.tip?.purchase, // a tip, not a purchase: the thank-you may carry free photos (owner, 19 Nov 2026; free stock only since 28 Nov)
       noSale: !!job.noSale,
       noOffers: !!job.noOffers, // owner, 5 Dec 2026: he asked not to be sold to; a tip is still thanked with a photo
+      freePpv: !!job.freePpv, // owner, 17 Dec 2026: his ppv photos and sets go to him unlocked, to win tips
       vip: !!job.vip,
       voice: !!job.voice && !isUsa, // owner, 21 Nov 2026: voice notes only for Serbian fans on VOICE_FAN_UUIDS
       trimChat: !!job.trimChat,
@@ -313,10 +314,10 @@ if (jobRes.status === 404) {
       }
     }
     const gated = { call: async (name, args) => ((await safeP) ? tools.call(name, args) : { text: "Stop here.", isError: true }) };
-    const server = await startToolServer(gated, TOOLS);
+    const server = await startToolServer(gated, toolsFor(!!job.freePpv));
     try {
       console.log(`model: ${/^claude-[a-z0-9-]+$/.test(String(agent.model)) ? agent.model : `other (${typeof agent.model}; keys ${Object.keys(agent).filter((k) => /^[a-zA-Z]{1,20}$/.test(k)).join(",")})`}`); // a model id or key names, never chat text
-      const args = { ...agent, toolNames: TOOLS.map((t) => t.name), mcpUrl: server.url, mcpKey: server.key };
+      const args = { ...agent, toolNames: toolsFor(!!job.freePpv).map((t) => t.name), mcpUrl: server.url, mcpKey: server.key };
       await runAgent(args);
       // 28 Nov 2026: a new subscriber's "Hi" ran on Haiku, which ended without sending anything; another run had every send refused
       // and ended too. Both fans waited for the sweep. A run that sent nothing for what he wrote is run once more at once: on another
