@@ -6,7 +6,7 @@ import { FALLBACK, runAgent, runFilter } from "./fan/claude.mjs";
 import { answeredSince, cameBackAt, freePhotoSince, herLastTypedAt, formatChat, isHandedOver, justJoined, lowSignalKind, needsReply, newCreatorMessages, newFanMessages, newestPersonal, reactedTo, researchNeedsReply, splitNotes, stillNewest, unansweredRuns, quietStarter, isIcebreaker, isEarlyChat, FAST_MODEL, styleRut } from "./fan/chat.mjs";
 import { classifyPhoto, fanPhotoMessages } from "./fan/vision.mjs";
 import { startToolServer } from "./fan/mcp.mjs";
-import { JobTools, RESEARCH_TOOLS, toolsFor } from "./fan/tools.mjs";
+import { JobTools, RESEARCH_TOOLS, toolsFor, conversationHot, oldChat, PACE_MAX_MS } from "./fan/tools.mjs";
 import { postBuyRetry } from "./fan/sales.mjs";
 
 const { JOB_ID, WORKER_URL, JOB_SECRET } = process.env;
@@ -124,6 +124,13 @@ if (jobRes.status === 404) {
     const herWindow = justJoined(messages) ? OWNER_ACTIVE_NEW_FAN_MS : OWNER_ACTIVE_MS;
     if (herAt && Date.now() - herAt < herWindow) return void (await post("", { done: true, skipped: "owner_active", retryAt: herAt + herWindow }));
     const wrote = needsReply(messages, fanUuid);
+    // Owner, 17 Dec 2026: a fan older than 2 days whose conversation is not hot is answered at a random 0-5 minutes. The Worker
+    // marks the jobs this may apply to (mayPace); the job ends here and the Worker starts it again at that time (no model run now).
+    if (job.mayPace && wrote && !job.tip && oldChat(messages) && !conversationHot(messages, fanUuid)) {
+      const retryAt = job.pacedUntil && job.pacedUntil > Date.now() ? job.pacedUntil : Date.now() + Math.random() * PACE_MAX_MS;
+      console.log(`paced: reply at +${Math.round((retryAt - Date.now()) / 1000)} s`);
+      return void (await post("", { done: true, skipped: "paced", retryAt }));
+    }
     const newest = messages[0];
     const hersNewest = newestPersonal(messages);
     // A tip is thanked unless a person has answered him since; a thank-you is never a follow-up.

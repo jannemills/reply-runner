@@ -560,6 +560,19 @@ export const WARM =
 export const HOT =
   /(horny|turned on|so hard|hard for|rock hard|naked|nudes?\b|pussy|\bcock|\bdick|\bcum|\bwet\b|boobs|\btits?\b|titties|\bass\b|booty|fuck|\bsuck|\blick|jerk(ing)? off|stroking|gooning|masturbat|napaljen|pi[cč]i[cč]|\bli[zž](em|e[sš]|ao|ati)\b|se di[zž]e|uzbu[dđ]|drka|di[zž]e mi|digao|tvrd|pi[cč]k|pizd|guz|\bsis[eaui]|kurac|kur[cč]i|jeb|svr[sš]|\bgol[au]\b|geil|nackt|titten|muschi|schwanz|caliente|cachond|\btetas|\bculo|co[ñn]o|\bpolla|\bverga|desnuda|\bnuda\b|cazzo|\bfiga|ga[cć]ic|bez (majice|brusa|brushaltera|ode[cć]e|ve[sš]a)|skin(i|em|e[sš]|uo|ula|uti) (se\b|majic|sve\b|nepotrebn)|topless|want(s)? (you|u) (right now|rn|now|so bad|so much|badly)|need (you|u) (right now|rn|now|so bad|badly)|\bi want (you|u)\b(?! to\b)|comerte|te com(o|er[ií]a)\b|te deseo|follar|ich will dich|ho[cć]u te\b|[zž]elim te\b|take (it|them|your \w+) off|take off your|without (a |your )?(shirt|top|bra|clothes)|sin (ropa|camiseta|sost[eé]n)|qu[ií]tate|ohne (shirt|kleidung)|🍆|💦|🍑|🤤)/iu;
 export const isHot = (text) => HOT.test(String(text ?? ""));
+// Owner, 17 Dec 2026: a fan who has been with her over 2 days is answered at a random 0-5 minutes, unless the conversation is hot.
+// Hot = in the last hour his lines carry heat, ask to see her, bring up paying, or say yes to her tease.
+export const PACE_MAX_MS = 5 * 60_000;
+export const OLD_FAN_MS = 48 * 3600_000;
+const HOT_LOOKBACK_MS = 60 * 60_000;
+export const conversationHot = (newestFirst, fanUuid, now = Date.now()) => {
+  const his = newestFirst.filter((m) => m.sender?.uuid === fanUuid && m.text && now - Date.parse(m.sentAt) <= HOT_LOOKBACK_MS);
+  const text = his.map((m) => m.text).join("\n");
+  return isHot(text) || asksForPhoto(text) || raisesPaying(text) || acceptsHerTease(newestFirst, fanUuid);
+};
+/** The chat goes back more than 2 days (or fills a whole page, so it is older than what we read). */
+export const oldChat = (newestFirst, now = Date.now()) =>
+  newestFirst.length >= 50 || newestFirst.some((m) => now - Date.parse(m.sentAt) > OLD_FAN_MS);
 const CONTACT_ASK =
   /(other (channel|app|platform)|another (channel|app|platform)|whats ?app|telegram|snap(chat)?|insta(gram)?|your (number|phone|email)|talk (somewhere|outside|elsewhere|through)|drug[ai] (kanal|aplikacij)|broj telefona|tvoj broj|viber)/iu;
 const BIRTHDAY = /(birthday|b-?day|cumplea[ñn]os|\bcumple\b|ro[đd]j?endan|рођендан|geburtstag|compleanno|anniversaire)/iu;
