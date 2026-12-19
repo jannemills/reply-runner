@@ -106,13 +106,13 @@ if (jobRes.status === 404) {
   }
 
   async function reply() {
-    // Owner, 4 Nov 2026: a creator account is never answered as a fan; the Worker re-queues it as a research chat.
+    // Owner, 4 Nov 2026: a creator account is never answered as a fan. Owner, 19 Dec 2026: unless that account has bought from her (job.buyer).
     // 9 Dec 2026 (reply in 0-30 s): his chat row, notes and messages are read at the same time, not one after another.
     const notes0P = api.getNotes(fanUuid);
     const messagesP = api.fetchMessages(fanUuid);
     notes0P.catch(() => {});
     messagesP.catch(() => {});
-    if (!job.research && (await api.isCreator(fanUuid).catch(() => false))) return void (await post("", { done: true, skipped: "creator", creator: true }));
+    if (!job.research && !job.buyer && (await api.isCreator(fanUuid).catch(() => false))) return void (await post("", { done: true, skipped: "creator", creator: true }));
     if (isHandedOver(await notes0P)) return void (await post("", { done: true, skipped: "handed_over" }));
 
     let messages = await messagesP;
