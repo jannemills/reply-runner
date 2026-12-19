@@ -30,7 +30,7 @@ if (res.status === 404) {
   try {
     const found = await api.listCreatorChats().catch(() => new Set());
     result.creators = [...found];
-    for (const creator of new Set([...(ctx.research ?? []), ...found])) {
+    for (const creator of new Set([...(ctx.research ?? []), ...(ctx.buyerCreators ?? []), ...found])) {
       const messages = await api.fetchMessages(creator);
       if (!researchNeedsReply(messages, creator)) continue;
       const newest = messages[0];
