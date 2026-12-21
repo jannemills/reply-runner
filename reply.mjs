@@ -113,7 +113,8 @@ if (jobRes.status === 404) {
     const messagesP = api.fetchMessages(fanUuid);
     notes0P.catch(() => {});
     messagesP.catch(() => {});
-    if (!job.research && !job.buyer && (await api.isCreator(fanUuid).catch(() => false))) return void (await post("", { done: true, skipped: "creator", creator: true }));
+    // Owner, 22 Dec 2026: a creator account that subscribes to her is a newcomer and is answered too.
+    if (!job.research && !job.buyer && (await api.isCreator(fanUuid).catch(() => false)) && !(await api.isSubscriber(fanUuid).catch(() => false))) return void (await post("", { done: true, skipped: "creator", creator: true }));
     if (isHandedOver(await notes0P)) return void (await post("", { done: true, skipped: "handed_over" }));
 
     let messages = await messagesP;

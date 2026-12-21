@@ -106,6 +106,11 @@ export function createApi(token, base = process.env.FAN_API_URL || "https://api.
     async isCreator(userUuid) {
       return !!(await rowOf(userUuid))?.isCreator;
     },
+    /** True when he subscribes to her now (free trial included). Read live: the Worker's list can be minutes old. */
+    async isSubscriber(userUuid) {
+      const body = await (await call(`/chats?filter=subscribers&userUuids=${userUuid}&size=1`)).json();
+      return !!body.data?.some((c) => c.user?.uuid === userUuid);
+    },
     /** The custom lists this fan is on (uuids). */
     async fanLists(userUuid) {
       return ((await rowOf(userUuid))?.customLists ?? []).map((l) => l.uuid);

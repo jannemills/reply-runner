@@ -35,7 +35,7 @@ if (res.status === 404) {
       if (!researchNeedsReply(messages, creator)) continue;
       const newest = messages[0];
       if (ctx.swept[creator] === newest.uuid && !retry.has(creator)) continue;
-      result.candidates.push({ fan: creator, newest: newest.uuid });
+      result.candidates.push({ fan: creator, newest: newest.uuid, ...(justJoined(messages) ? { fresh: true } : {}) });
     }
   } catch (err) {
     result.error = `research: ${err.status ?? "failed"}`;
