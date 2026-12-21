@@ -21,10 +21,10 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.claude-cli
-          key: claude-code-2.1.316-${{ runner.os }}
+          key: claude-code-2.1.354-${{ runner.os }}
       - name: Install Claude Code
         if: env.FANVUE_CLAUDE_MODE == 'subscription' && steps.claude-cache.outputs.cache-hit != 'true'
-        run: npm install -g --prefix ~/.claude-cli @anthropic-ai/claude-code@2.1.316
+        run: npm install -g --prefix ~/.claude-cli @anthropic-ai/claude-code@2.1.354
       - name: Add Claude Code to PATH
         if: env.FANVUE_CLAUDE_MODE == 'subscription'
         run: echo "$HOME/.claude-cli/bin" >> "$GITHUB_PATH"

@@ -38,7 +38,7 @@ export async function classifyPhoto(api, fanUuid, m) {
     writeFileSync(join(dir, "photo.jpg"), Buffer.from(await res.arrayBuffer()));
     const result = await runClaude({
       prompt: "Read the file photo.jpg in the current folder and classify it. kind: face_selfie = a clear picture of a person's face or a normal selfie; body_clothed = a person's body, clothed; explicit_nude = nudity or genitals; object_or_place = an object, food, car, landscape, room; pet_or_animal; screenshot_or_text; meme_or_other. note: at most 12 neutral words saying what it is, with no explicit detail.",
-      model: "claude-sonnet-5-5",
+      model: "claude-sonnet-5-6",
       tools: ["Read"],
       allowedTools: ["Read"],
       maxTurns: 3,

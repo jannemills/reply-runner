@@ -74,7 +74,7 @@ export function herReplies(newestFirst, fanUuid) {
 export const FAST_REPLIES = 10;
 // Owner, 10 Dec 2026 (one-day test): Sonnet at low effort, not Haiku. Same day, same pipeline: Sonnet 32 s vs Haiku 27 s median to
 // sent, while Haiku had 27 vs 19 problems per 100 replies (wrong language, stock lines). Review timing and quality on 11 Dec.
-export const FAST_MODEL = "claude-sonnet-5-5";
+export const FAST_MODEL = "claude-sonnet-5-6";
 export const isEarlyChat = (newestFirst, fanUuid) => newestFirst.length < 50 && herReplies(newestFirst, fanUuid) < FAST_REPLIES;
 
 /** True when the newest personal message came from the fan. */

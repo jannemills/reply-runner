@@ -27,10 +27,10 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.claude-cli
-          key: claude-code-2.1.316-${{ runner.os }}
+          key: claude-code-2.1.354-${{ runner.os }}
       - name: Install Claude Code
         if: env.FANVUE_CLAUDE_MODE == 'subscription' && steps.claude-cache.outputs.cache-hit != 'true'
-        run: npm install -g --prefix ~/.claude-cli @anthropic-ai/claude-code@2.1.316
+        run: npm install -g --prefix ~/.claude-cli @anthropic-ai/claude-code@2.1.354
       # Owner, 22 Nov 2026 (replies within a minute): node_modules is cached, so the install (about 8 s) is skipped on a hit.
       - name: Cache Agent SDK
         if: env.FANVUE_CLAUDE_MODE == 'api'
