@@ -13,8 +13,7 @@ import { thanksText, THANKS_RE } from "./fan/thanks.mjs";
 const { JOB_ID, WORKER_URL, JOB_SECRET } = process.env;
 if (!/^[0-9a-f-]{36}$/.test(JOB_ID ?? "")) throw new Error("bad job id");
 
-// A like or comment on her post gets a nudge only when there is no active conversation: no personal message either way for this long.
-const ENGAGE_ACTIVE_CHAT_MS = 3600_000; // owner, 22 Dec 2026: an active chat is a message in the last hour (was 24 h, five likes got nothing)
+// A like or comment on her post gets a short thank-you, however old her unanswered message is (owner, 22 Dec 2026).
 const ENGAGE_REPEAT_MS = 48 * 3600_000; // and at most one such thank-you per fan in this long
 // The bot keeps out of a chat this long after Andrea typed in it herself. Each message she types restarts it, so it never answers
 // on top of her. Owner, 28 Nov 2026: at 8 minutes a fan who answered her waited while ready to buy. 1 minute for a new fan.
@@ -146,10 +145,9 @@ if (jobRes.status === 404) {
     // answered instead). Owner, 10 Nov 2026: "the on-like should always trigger", so no 30-minute gap after her own
     // message any more. In a chat where he never wrote, no photo.
     const engaged = !wrote && !thanks && !reaction && job.engagement ? job.engagement.kind : null;
-    // Owner, 5 Dec 2026: with no active conversation, a like or comment gets a fixed short thank-you 20 s after it (the Worker
-    // sets sendAt), with no model run and no filter. In an active conversation nothing is sent.
+    // Owner, 5 Dec 2026: a like or comment gets a fixed short thank-you 20 s after it (the Worker sets sendAt), with no model
+    // run and no filter. Owner, 22 Dec 2026: it goes however old her unanswered message is ("the trigger should always work").
     if (engaged) {
-      if (hersNewest && Date.now() - Date.parse(hersNewest.sentAt) < ENGAGE_ACTIVE_CHAT_MS) return void (await post("", { done: true, skipped: "answered" }));
       if (messages.some((m) => m.sender.uuid !== fanUuid && THANKS_RE.test(m.text ?? "") && Date.now() - Date.parse(m.sentAt) < ENGAGE_REPEAT_MS)) return void (await post("", { done: true, skipped: "answered" }));
       const gate = await post("/may-send", {}).then((r) => (r.ok ? r.json() : { ok: false })).catch(() => ({ ok: false }));
       if (!gate.ok) return void (await post("", { done: true, skipped: "answered" }));
@@ -334,7 +332,7 @@ if (jobRes.status === 404) {
       // model when it never tried to answer, on the same one when its sends were refused.
       const unanswered = !tools.replied && !tools.sentUuid && !tools.wroteAgain && !tools.stopped && !tools.notBuying && !tools.alerts.some((a) => a.kind === "needs_person");
       if (plain && unanswered && (await safeP) && (await tools.gate()).ok) {
-        const model = tools.acted ? agent.model : FALLBACK[agent.model] ?? "claude-sonnet-5-5";
+        const model = tools.acted ? agent.model : FALLBACK[agent.model] ?? "claude-sonnet-5-6";
         console.log(`silent run: retrying on ${model}`);
         await runAgent({ ...args, model });
       }
