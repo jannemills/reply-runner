@@ -128,6 +128,8 @@ if (res.status === 404) {
   let allFans = null;
   try {
     allFans = await api.listAllFans();
+    // 22 Dec 2026: chats Fanvue itself says are fans; the Worker un-files any of them it holds as a creator.
+    result.notCreators = allFans.filter((f) => f.isCreator === false).map((f) => f.uuid);
     // Owner, 7 Nov 2026: nobody on the custom list "ignore" is ever answered; the Worker skips them.
     // Owner, 22 Nov 2026: a new follower or subscriber (chat created in the last 48 hours) needs a fast reaction: no quiet hours for him.
     result.newFans = allFans.filter((f) => f.createdAt && Date.now() - f.createdAt < 48 * 3600_000).map((f) => f.uuid);

@@ -73,7 +73,7 @@ export function createApi(token, base = process.env.FAN_API_URL || "https://api.
   const chatRows = new Map();
   const rowOf = (userUuid) => {
     if (!chatRows.has(userUuid))
-      chatRows.set(userUuid, call(`/chats?userUuids=${userUuid}&size=1`).then((r) => r.json()).then((b) => b.data?.find((c) => c.user?.uuid === userUuid) ?? b.data?.[0]).catch((err) => (chatRows.delete(userUuid), Promise.reject(err))));
+      chatRows.set(userUuid, call(`/chats?userUuids=${userUuid}&size=1`).then((r) => r.json()).then((b) => b.data?.find((c) => c.user?.uuid === userUuid) /* never another chat's row, 22 Dec 2026 */).catch((err) => (chatRows.delete(userUuid), Promise.reject(err))));
     return chatRows.get(userUuid);
   };
 
@@ -267,7 +267,7 @@ export function createApi(token, base = process.env.FAN_API_URL || "https://api.
     /** Every non-creator chat with the custom lists the fan is on, and when the last message was sent and by whom. */
     async listAllFans() {
       const chats = await pages("/chats?filter=exclude_creators", 20);
-      return chats.map((chat) => ({ uuid: chat.user.uuid, lists: (chat.customLists ?? []).map((l) => l.uuid), createdAt: Date.parse(chat.createdAt ?? "") || 0, lastAt: Date.parse(chat.lastMessage?.sentAt ?? "") || 0, lastByFan: chat.lastMessage?.senderRole === "FAN", lastType: chat.lastMessage?.type ?? "" }));
+      return chats.map((chat) => ({ uuid: chat.user.uuid, isCreator: chat.isCreator, lists: (chat.customLists ?? []).map((l) => l.uuid), createdAt: Date.parse(chat.createdAt ?? "") || 0, lastAt: Date.parse(chat.lastMessage?.sentAt ?? "") || 0, lastByFan: chat.lastMessage?.senderRole === "FAN", lastType: chat.lastMessage?.type ?? "" }));
     },
     /**
      * Who of these fans is online now, 100 per call. Fans who hide their status read as offline with no lastSeenAt, so

@@ -8,6 +8,7 @@ import { classifyPhoto, fanPhotoMessages } from "./fan/vision.mjs";
 import { startToolServer } from "./fan/mcp.mjs";
 import { JobTools, RESEARCH_TOOLS, toolsFor, conversationHot, oldChat, PACE_MAX_MS } from "./fan/tools.mjs";
 import { postBuyRetry } from "./fan/sales.mjs";
+import { thanksText, THANKS_RE } from "./fan/thanks.mjs";
 
 const { JOB_ID, WORKER_URL, JOB_SECRET } = process.env;
 if (!/^[0-9a-f-]{36}$/.test(JOB_ID ?? "")) throw new Error("bad job id");
@@ -148,7 +149,7 @@ if (jobRes.status === 404) {
     // sets sendAt), with no model run and no filter. In an active conversation nothing is sent.
     if (engaged) {
       if (hersNewest && Date.now() - Date.parse(hersNewest.sentAt) < ENGAGE_ACTIVE_CHAT_MS) return void (await post("", { done: true, skipped: "answered" }));
-      if (messages.some((m) => m.sender.uuid !== fanUuid && /^thanks for the (like|comment)$/.test(m.text ?? "") && Date.now() - Date.parse(m.sentAt) < ENGAGE_REPEAT_MS)) return void (await post("", { done: true, skipped: "answered" }));
+      if (messages.some((m) => m.sender.uuid !== fanUuid && THANKS_RE.test(m.text ?? "") && Date.now() - Date.parse(m.sentAt) < ENGAGE_REPEAT_MS)) return void (await post("", { done: true, skipped: "answered" }));
       const gate = await post("/may-send", {}).then((r) => (r.ok ? r.json() : { ok: false })).catch(() => ({ ok: false }));
       if (!gate.ok) return void (await post("", { done: true, skipped: "answered" }));
       const hold = job.sendAt ? Math.min(job.sendAt - Date.now(), 60_000) : 0;
@@ -160,7 +161,8 @@ if (jobRes.status === 404) {
       // (automations included) wrote in the last 5 minutes.
       const lastOurs = latest[0] && latest[0].sender.uuid !== fanUuid ? Date.parse(latest[0].sentAt) || 0 : 0;
       if (lastOurs && Date.now() - lastOurs < 5 * 60_000) return void (await post("", { done: true, skipped: "answered" }));
-      await api.sendText(fanUuid, `thanks for the ${engaged}`);
+      const english = !!job.usaListUuid && (await api.fanLists(fanUuid).catch(() => [])).includes(job.usaListUuid);
+      await api.sendText(fanUuid, thanksText(engaged, messages.filter((m) => m.sender.uuid === fanUuid).map((m) => m.text), { english }));
       const sent = (await api.fetchMessages(fanUuid).catch(() => []))[0];
       return void (await post("", { done: true, followUp: true, replied: true, sentUuid: sent && sent.sender.uuid !== fanUuid ? sent.uuid : undefined }));
     }
