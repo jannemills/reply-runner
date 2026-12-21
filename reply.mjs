@@ -14,7 +14,7 @@ const { JOB_ID, WORKER_URL, JOB_SECRET } = process.env;
 if (!/^[0-9a-f-]{36}$/.test(JOB_ID ?? "")) throw new Error("bad job id");
 
 // A like or comment on her post gets a nudge only when there is no active conversation: no personal message either way for this long.
-const ENGAGE_ACTIVE_CHAT_MS = 24 * 3600_000;
+const ENGAGE_ACTIVE_CHAT_MS = 3600_000; // owner, 22 Dec 2026: an active chat is a message in the last hour (was 24 h, five likes got nothing)
 const ENGAGE_REPEAT_MS = 48 * 3600_000; // and at most one such thank-you per fan in this long
 // The bot keeps out of a chat this long after Andrea typed in it herself. Each message she types restarts it, so it never answers
 // on top of her. Owner, 28 Nov 2026: at 8 minutes a fan who answered her waited while ready to buy. 1 minute for a new fan.
