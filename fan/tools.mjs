@@ -384,11 +384,20 @@ const GET_TO_KNOW =
   "a free photo is fine where it fits. Judge him from his own words, not from the clock: the moment he wants to see you, says yes to your tease, " +
   "gets hot or shows he means to pay or unlock, the small first unlock goes out in that reply. If he already did that in words the system missed, " +
   "call send_photo again with his exact words in his_ask and it goes out. Otherwise no lock today and no hint at one.";
-// Owner, 23 Dec 2026 (a lock before any free photo lost newcomers): free pictures first, to engage.
+// Owner, 23 Dec 2026 (a lock before any free photo lost newcomers): several free pictures first, to engage. A fan who explicitly asks
+// for photos in a hot chat may be sent the paid one at once.
+export const FREE_BEFORE_PAID = 3;
 const FREE_FIRST =
-  "Not sent: he has never paid you and has had no free photo from you yet, and a free one comes first. Answer what he said or asked, warmly " +
+  "Not sent: he has never paid you and has had fewer than three free photos from you, and those come first. Answer what he said or asked, warmly " +
   "and in your own words, and send send_photo kind free (from the free folders) or send_moment_photos with it: no price, no word about paying. " +
-  "Your first priced one comes when he reacts to it.";
+  "One per reply; the priced one comes after them, or at once when he explicitly asks for photos while the chat is hot.";
+// 23 Dec 2026: a $6 lock went out in the minute a fan said good night, with no good night back.
+const GOODBYE_NO_LOCK =
+  "Not sent: his last message is a goodbye or good night, and a lock is not an answer to it. Send one short warm goodbye with send_reply; no photo, no price.";
+// 23 Dec 2026: after one honest line about software she brought it up twice more, and the fan pulled away. Say it once.
+const SAYS_SOFTWARE =
+  /(pi[sš]e\s+(je\s+)?softver|pisao\s+(je\s+)?softver|(ovo|to)\s+je\s+softver|softver\s+(pi[sš]e|odgovara)|written by (a )?(software|program)|(this|it) is (a )?software|software (is )?(writing|answering)|automated (reply|replies|message))/i;
+const ASKS_SOFTWARE = /(softver|software|\bbot\b|automat|\bai\b|\breal\b|prava si|jesi (li )?prava|who (is )?writ|ko (ti )?pi[sš]e)/i;
 const FIRST_REPLY_NO_PHOTO =
   "Not sent: this is your first reply to him. A photo as the first answer reads like a bot. Answer what he wrote with send_reply, " +
   "in your own words, like a person texting back; no photo, no price. The first photo comes later, where it fits the chat.";
@@ -887,15 +896,17 @@ export class JobTools {
   }
 
   /**
-   * True while a fan who never paid has had no free photo from her in the chat and one is left for him: no paid photo yet.
-   * A fan who himself brings up paying or a price is not held.
+   * True while a fan who never paid has had fewer than FREE_BEFORE_PAID free photos from her in the chat and another may go: no paid
+   * photo yet. Not held: he brings up paying or a price, or he explicitly asks for photos while the chat is hot.
    */
   async #freeFirst() {
     if (this.vip || this.thanks || this.research || this.noSale || this.noOffers) return false;
     this.freeFirstKnown ??= (async () => {
       const chat = await this.readChat(SALES_HISTORY_MESSAGES);
-      if (chat.some((m) => m.sender?.uuid !== this.fanUuid && m.hasMedia && !m.pricing && !isAutomatedOrBroadcast(m))) return false;
+      if (chat.filter((m) => m.sender?.uuid !== this.fanUuid && m.hasMedia && !m.pricing && !isAutomatedOrBroadcast(m)).length >= FREE_BEFORE_PAID) return false;
       if (raisesPaying(newFanMessages(chat, this.fanUuid))) return false;
+      const recent = hisRecentLines(chat, this.fanUuid, 6).join("\n");
+      if (isHot(recent) && (asksForPhoto(recent) || acceptsHerTease(chat, this.fanUuid))) return false;
       const pool = await this.#getPool();
       if (!pool) return false;
       const history = await this.#history(chat);
@@ -904,6 +915,12 @@ export class JobTools {
       return pool.free.some((p) => !history.seen.has(p.uuid)) && !photoRefusal("free", history, this.now(), undefined, this.rules, true);
     })().catch(() => false);
     return this.freeFirstKnown;
+  }
+
+  /** His newest line is a goodbye or good night, with no ask for a photo in it. */
+  #leaving(messages) {
+    const last = String(messages.find((m) => m.sender?.uuid === this.fanUuid)?.text ?? "");
+    return saysGoodbye(last) && !asksForPhoto(last);
   }
 
   async #firstReply() {
@@ -946,11 +963,11 @@ export class JobTools {
     if (this.followUp || this.thanks || this.noSale || this.noOffers || this.research) return "";
     if (await this.#firstReply()) return "";
     const lines = [];
-    if (await this.#freeFirst()) {
+    if (!(await this.#gettingToKnow()) && (await this.#freeFirst())) {
       const owed = (await this.#photoAskOpen()) || (await this.#hotOpen());
       return owed
-        ? "<before_you_write>\nHe has never paid and has had no free photo yet: answer him with a free one in this reply (send_photo kind free or send_moment_photos, your words as its line), called before any send_reply. No price yet.\n</before_you_write>"
-        : "<before_you_write>\nHe has never paid and has had no free photo yet. Engage him with one now where it fits (send_photo kind free or send_moment_photos), after answering what he said. No paid photo until he has had it.\n</before_you_write>";
+        ? "<before_you_write>\nHe has never paid and has had fewer than three free photos: answer him with a free one in this reply (send_photo kind free or send_moment_photos, your words as its line), called before any send_reply. No price yet.\n</before_you_write>"
+        : "<before_you_write>\nHe has never paid and has had fewer than three free photos. Engage him with one now where it fits (send_photo kind free or send_moment_photos), after answering what he said. No paid photo yet, unless he explicitly asks for photos while the chat is hot.\n</before_you_write>";
     }
     if (await this.#photoAskOpen()) lines.push("He asked to see you and there are photos for him: answer his ask with a photo (send_photo or send_ppv_pack, your words as its caption), called before any send_reply.");
     else if (await this.#hotOpen()) lines.push("He is hot right now: give him a priced step in this reply. Call send_photo kind paid first, before any send_reply, with a few words answering him as its caption (a fan who never paid: one single at $3-5; a buyer: at or above his level). Words only if he is sad, cannot pay or is leaving.");
@@ -1340,6 +1357,12 @@ export class JobTools {
       if (!this.photoSent && !(await this.#freeFirst()) && (await this.#attachNewPhoto(text))) return ok("Sent, as the caption of a new locked photo.");
       text = withoutPointer(text);
       if (!text) return refuse("Not sent: no photo can go out now. Write the line again without pointing at any photo, lock or button.");
+    }
+
+    if (!this.research && (this.softwareRefusals ??= 0) < 2 && SAYS_SOFTWARE.test(text) && !ASKS_SOFTWARE.test(newFanMessages(latest, fanUuid)) &&
+      latest.some((m) => m.sender?.uuid !== fanUuid && SAYS_SOFTWARE.test(String(m.text ?? "")))) {
+      this.softwareRefusals += 1;
+      return refuse("Not sent: you already told him once that software writes here, and he is not asking now. Do not bring it up again: answer what he just said, without that line. Never deny it.");
     }
 
     // Review, 28 Nov 2026: never a claim about who types the message. Refused twice at most, so he is never left unanswered.
@@ -1850,6 +1873,7 @@ export class JobTools {
     }
     const wrongLanguage6 = this.#languageRefusal(messages, text);
     if (wrongLanguage6) return refuse(wrongLanguage6);
+    if (this.#leaving(messages)) return refuse(GOODBYE_NO_LOCK);
     const history = await this.#history(messages);
     const firstBuyer = isFirstBuyer(await api.getFanInsights(fanUuid).catch(() => null), history, this.vip);
     // Same waiting time as a single paid photo (no open-offer limit since 19 Nov 2026); never a pack as his first offer.
@@ -1931,6 +1955,7 @@ export class JobTools {
     if (this.thanks && kind === "paid") return refuse("No paid photo in a thank-you for his tip: the next offer waits until he flirts again. Stop here.");
     // Owner, 10 Dec 2026: held once, like the 10-minute rule: the model judges whether he asked or is hot in his own words.
     if (kind === "paid") {
+      if (this.#leaving(await this.readChat(SALES_HISTORY_MESSAGES))) return refuse(GOODBYE_NO_LOCK);
       const early = await this.#tooEarlyForPaid();
       // Owner, 10 Dec 2026 (newcomer funnel): the light-fan wait is a wall, not a nudge; the 2-message rule stays held once.
       if (early === "light" && !(await this.#quotesHisAsk(args.his_ask))) return refuse(LIGHT_FAN_WAIT);
