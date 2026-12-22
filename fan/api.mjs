@@ -78,6 +78,8 @@ export function createApi(token, base = process.env.FAN_API_URL || "https://api.
   };
 
   const fansBy = async (query, maxPages) => new Set((await pages(`/chats?${query}`, maxPages)).map((chat) => chat.user.uuid));
+  let subscribers; // one read per job, shared by the two subscriber lists
+  const subscriberChats = () => (subscribers ??= pages("/chats?filter=subscribers", 10));
 
   return {
     /** Runs a send tool with every Fanvue call allowed to wait out 429s until `ms` from now (under the 150 s tool timeout). */
@@ -258,7 +260,9 @@ export function createApi(token, base = process.env.FAN_API_URL || "https://api.
     listUnansweredFans: () => fansBy("filter=not_answered&filter=exclude_creators", 10),
     /** Every fan who has spent money, and every subscriber (free trials included). */
     listSpenderFans: () => fansBy("filter=spenders", 10),
-    listSubscriberFans: () => fansBy("filter=subscribers", 10),
+    listSubscriberFans: async () => new Set((await subscriberChats()).map((chat) => chat.user.uuid)),
+    /** 23 Dec 2026: creator accounts that subscribe to her. The unanswered lists below leave creators out. */
+    listCreatorSubscribers: async () => (await subscriberChats()).filter((chat) => chat.isCreator === true).map((chat) => chat.user.uuid),
     /**
      * Chats with unread messages or whose newest message is the fan's, with the lists he is on (owner, 15 Nov 2026: every
      * deploy answers all unread chats unless the fan is on "ignore"). A chat the bot read but did not answer still counts.

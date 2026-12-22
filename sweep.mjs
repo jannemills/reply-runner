@@ -120,6 +120,17 @@ if (res.status === 404) {
     result.supporters = [...new Set([...spenders, ...subscribers])];
     result.spenders = [...new Set(spenders)]; // no quiet hours for fans who have spent money (owner, 6 Nov 2026)
     result.subscribers = [...new Set(subscribers)]; // owner, 12 Nov 2026: active subscribers are treated highest after VIPs
+    // 23 Dec 2026 (a subscribed creator was left unanswered): a creator who subscribes is answered like a newcomer (owner, 22 Dec), but
+    // every unanswered list above leaves creators out, so a message the webhook missed was never picked up again.
+    const queuedAlready = new Set(result.candidates.map((c) => c.fan));
+    for (const fan of (await api.listCreatorSubscribers?.()) ?? []) {
+      if (queuedAlready.has(fan) || skip.has(fan) || !inScope(fan)) continue;
+      const messages = await api.fetchMessages(fan);
+      const newest = newestPersonal(messages);
+      if (!newest || !needsReply([newest], fan)) continue;
+      if (ctx.swept[fan] === newest.uuid && !retry.has(fan)) continue;
+      result.candidates.push({ fan, newest: newest.uuid, ...(justJoined(messages) ? { fresh: true } : {}) });
+    }
   } catch (err) {
     result.error ??= `supporters: ${err.status ?? "failed"}`;
   }
