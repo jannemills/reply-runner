@@ -624,7 +624,7 @@ export class JobTools {
    * @param {string=} o.ignoreListUuid
    * @param {() => Promise<{ok: boolean, reason?: string}>} o.gate asks the Worker whether sending is still allowed (pause, daily cap)
    */
-  constructor({ api, fanUuid, newestUuid, followUp, retryOffer, freeHook, thanks, tipGift, noSale, noOffers, freePpv, vip, trimChat, research, voice, speakFn, sendAt, rules, usaListUuid, ignoreListUuid, gate, lines, sleep, now, random }) {
+  constructor({ api, fanUuid, newestUuid, followUp, retryOffer, freeHook, thanks, tipGift, noSale, noOffers, freePpv, vip, trimChat, research, voice, speakFn, sendAt, rules, usaListUuid, ignoreListUuid, gate, lines, sleep, now, random, identityReply }) {
     // fv-17 check, 28 Nov 2026: the same sentence went to several fans within hours. lines.check(hashes) says whether one of these
     // six-word runs went to any fan in the last 48 h; lines.add(hashes) records a sent reply. Only hashes leave the runner, never text.
     this.lines = lines ?? null;
@@ -652,6 +652,7 @@ export class JobTools {
     this.usaListUuid = usaListUuid;
     this.ignoreListUuid = ignoreListUuid;
     this.gate = gate;
+    this.identityReply = identityReply;
     this.sleep = sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
     this.now = now ?? (() => Date.now());
     this.random = random ?? Math.random;
@@ -1066,6 +1067,13 @@ export class JobTools {
     let text = finalText(reply);
     if (!text) return refuse("Refused: no links, no mention of AI, and at most 600 characters. Rewrite it without those.");
 
+    // The Worker supplies the exact identity reply. Keep it as text and skip rules that rewrite fixed wording.
+    if (!this.research && text.replace(/'/g, "’") === this.identityReply) {
+      await this.#sendPart(this.identityReply, true);
+      await api.putNotes(fanUuid, withReplyCount(await api.getNotes(fanUuid))).catch(() => {});
+      return ok("Sent.");
+    }
+
     // Owner, 27 Nov 2026: money is never turned away and a fan who is writing is never sent away.
     // Owner, 5 Dec 2026: her first reply to him is words only, so nothing here pushes a photo into it.
     const firstReply = await this.#firstReply();
@@ -1397,8 +1405,8 @@ export class JobTools {
   }
 
   /** Sends one message and marks the job replied. The newest message anchors the follow-up; if this read fails there is simply none. */
-  async #sendPart(text) {
-    await this.api.sendText(this.fanUuid, withTypo(text));
+  async #sendPart(text, verbatim = false) {
+    await this.api.sendText(this.fanUuid, verbatim ? text : withTypo(text));
     this.wordsSent = true; // 3-h review, 5 Dec 2026: a photo answering his question needs words in the same reply
     const newest = (await this.api.fetchMessages(this.fanUuid).catch(() => []))[0];
     this.sentUuid = newest && newest.sender.uuid !== this.fanUuid ? newest.uuid : undefined;

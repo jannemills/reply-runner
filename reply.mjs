@@ -290,6 +290,7 @@ if (jobRes.status === 404) {
       voice: !!job.voice && !isUsa, // owner, 21 Nov 2026: voice notes only for Serbian fans on VOICE_FAN_UUIDS
       trimChat: !!job.trimChat,
       sendAt: followUp || early ? undefined : job.sendAt, // owner, 9 Dec 2026: the first 10 replies are never held
+      identityReply: agent.identityReply,
       rules: job.rules,
       usaListUuid: job.usaListUuid,
       ignoreListUuid: job.ignoreListUuid,
