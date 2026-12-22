@@ -384,6 +384,11 @@ const GET_TO_KNOW =
   "a free photo is fine where it fits. Judge him from his own words, not from the clock: the moment he wants to see you, says yes to your tease, " +
   "gets hot or shows he means to pay or unlock, the small first unlock goes out in that reply. If he already did that in words the system missed, " +
   "call send_photo again with his exact words in his_ask and it goes out. Otherwise no lock today and no hint at one.";
+// Owner, 23 Dec 2026 (a lock before any free photo lost newcomers): free pictures first, to engage.
+const FREE_FIRST =
+  "Not sent: he has never paid you and has had no free photo from you yet, and a free one comes first. Answer what he said or asked, warmly " +
+  "and in your own words, and send send_photo kind free (from the free folders) or send_moment_photos with it: no price, no word about paying. " +
+  "Your first priced one comes when he reacts to it.";
 const FIRST_REPLY_NO_PHOTO =
   "Not sent: this is your first reply to him. A photo as the first answer reads like a bot. Answer what he wrote with send_reply, " +
   "in your own words, like a person texting back; no photo, no price. The first photo comes later, where it fits the chat.";
@@ -881,6 +886,26 @@ export class JobTools {
     return hisRecentLines(chat, this.fanUuid, 6).some((l) => String(l).toLowerCase().replace(/\s+/g, " ").includes(q));
   }
 
+  /**
+   * True while a fan who never paid has had no free photo from her in the chat and one is left for him: no paid photo yet.
+   * A fan who himself brings up paying or a price is not held.
+   */
+  async #freeFirst() {
+    if (this.vip || this.thanks || this.research || this.noSale || this.noOffers) return false;
+    this.freeFirstKnown ??= (async () => {
+      const chat = await this.readChat(SALES_HISTORY_MESSAGES);
+      if (chat.some((m) => m.sender?.uuid !== this.fanUuid && m.hasMedia && !m.pricing && !isAutomatedOrBroadcast(m))) return false;
+      if (raisesPaying(newFanMessages(chat, this.fanUuid))) return false;
+      const pool = await this.#getPool();
+      if (!pool) return false;
+      const history = await this.#history(chat);
+      if (!isFirstBuyer(await this.api.getFanInsights(this.fanUuid).catch(() => null), history, this.vip)) return false;
+      // Only while a free photo may really go out, so a held fan is never left with no photo at all.
+      return pool.free.some((p) => !history.seen.has(p.uuid)) && !photoRefusal("free", history, this.now(), undefined, this.rules, true);
+    })().catch(() => false);
+    return this.freeFirstKnown;
+  }
+
   async #firstReply() {
     if (this.followUp || this.freeHook || this.thanks || this.research) return false;
     this.firstReplyKnown ??= this.readChat(SALES_HISTORY_MESSAGES).then((chat) => herReplies(chat, this.fanUuid) < WORDS_ONLY_REPLIES).catch(() => false);
@@ -921,6 +946,12 @@ export class JobTools {
     if (this.followUp || this.thanks || this.noSale || this.noOffers || this.research) return "";
     if (await this.#firstReply()) return "";
     const lines = [];
+    if (await this.#freeFirst()) {
+      const owed = (await this.#photoAskOpen()) || (await this.#hotOpen());
+      return owed
+        ? "<before_you_write>\nHe has never paid and has had no free photo yet: answer him with a free one in this reply (send_photo kind free or send_moment_photos, your words as its line), called before any send_reply. No price yet.\n</before_you_write>"
+        : "<before_you_write>\nHe has never paid and has had no free photo yet. Engage him with one now where it fits (send_photo kind free or send_moment_photos), after answering what he said. No paid photo until he has had it.\n</before_you_write>";
+    }
     if (await this.#photoAskOpen()) lines.push("He asked to see you and there are photos for him: answer his ask with a photo (send_photo or send_ppv_pack, your words as its caption), called before any send_reply.");
     else if (await this.#hotOpen()) lines.push("He is hot right now: give him a priced step in this reply. Call send_photo kind paid first, before any send_reply, with a few words answering him as its caption (a fan who never paid: one single at $3-5; a buyer: at or above his level). Words only if he is sad, cannot pay or is leaving.");
     else if (await this.#gettingToKnow())
@@ -1109,6 +1140,7 @@ export class JobTools {
       if (!this.photoNudged) {
         this.photoNudged = true;
         this.offerOwed = true;
+        if (await this.#freeFirst()) return refuse(FREE_FIRST);
         return refuse(
           "Not sent: he asked to see you and you have photos for him. Answer his ask with the photo itself, the way the owner sells: " +
             "send_photo (paid at his usual price, or free if he has had nothing warm from you yet) or send_ppv_pack, with your words as its short caption. " +
@@ -1122,7 +1154,7 @@ export class JobTools {
     if (!firstReply && !this.photoSent && !this.photoTried && !this.photoNudged && !this.hotNudged && !this.followUp && !this.thanks && !this.noSale && !this.noOffers && !this.research && (await this.#hotOpen())) {
       this.hotNudged = true;
       this.offerOwed = true;
-      return refuse(HOT_NO_OFFER);
+      return refuse((await this.#freeFirst()) ? FREE_FIRST : HOT_NO_OFFER);
     }
 
     // Owner, 10 Dec 2026 ("be smart and always sell"): in 34 of 47 runs a photo was picked, a hold refused it and only words went out.
@@ -1142,7 +1174,7 @@ export class JobTools {
 
     // Sales check, 28 Nov 2026: next to a locked offer he did not open, he kept writing and she kept answering in words about the
     // locked one. Once per job, while the stall is short (lockedStall/stallDue), and only when a smaller single may go out right now.
-    if (!firstReply && !this.photoSent && !this.photoTried && !this.followUp && !this.thanks && !this.noSale && !this.noOffers && !this.research && !this.stallNudged && !(await this.#gettingToKnow())) {
+    if (!firstReply && !this.photoSent && !this.photoTried && !this.followUp && !this.thanks && !this.noSale && !this.noOffers && !this.research && !this.stallNudged && !(await this.#gettingToKnow()) && !(await this.#freeFirst())) {
       const chat = await this.readChat(SALES_HISTORY_MESSAGES).catch(() => null);
       const stall = chat ? lockedStall(chat, fanUuid, this.now()) : null;
       if (stallDue(stall)) {
@@ -1165,7 +1197,7 @@ export class JobTools {
 
     // A fan who never paid must not get endless free text (owner, 15 Nov 2026: 14 hours of free sexting, no sale). After many text
     // replies with no photo, the next step is the small first unlock; one refusal, then the reply may go out so he is never left unanswered.
-    if (!firstReply && !this.photoSent && !this.followUp && !this.thanks && !this.noSale && !this.noOffers && !this.research && !this.vip && !this.freeTalkNudged && !(await this.#gettingToKnow())) {
+    if (!firstReply && !this.photoSent && !this.followUp && !this.thanks && !this.noSale && !this.noOffers && !this.research && !this.vip && !this.freeTalkNudged && !(await this.#gettingToKnow()) && !(await this.#freeFirst())) {
       const limit = this.rules.freeTalkMaxReplies ?? 12;
       const chat = await this.readChat(SALES_HISTORY_MESSAGES).catch(() => null);
       if (chat && freeTalkRun(chat, this.fanUuid) >= limit) {
@@ -1186,7 +1218,7 @@ export class JobTools {
     // Review, 24 Nov 2026 (12 hours): long warm chats with buyers got no priced step for 35-80 messages. Once, when about
     // buyerTalkMaxReplies of her messages went out since her newest paid one and a paid offer is allowed now, remind the model.
     // Review, 25 Nov 2026 ("we sell very less even to hot fans"): VIPs and fans who never paid get the reminder too, after 10 messages.
-    if (!firstReply && !this.photoSent && !this.followUp && !this.thanks && !this.noSale && !this.noOffers && !this.research && !this.buyerTalkNudged && !this.freeTalkNudged && !(await this.#gettingToKnow())) {
+    if (!firstReply && !this.photoSent && !this.followUp && !this.thanks && !this.noSale && !this.noOffers && !this.research && !this.buyerTalkNudged && !this.freeTalkNudged && !(await this.#gettingToKnow()) && !(await this.#freeFirst())) {
       const base = this.rules.buyerTalkMaxReplies ?? 10;
       const chat = await this.readChat(SALES_HISTORY_MESSAGES).catch(() => null);
       const notesNow = chat ? await api.getNotes(fanUuid).catch(() => null) : null;
@@ -1301,10 +1333,11 @@ export class JobTools {
     if (!this.paidSent && pointsAtPhoto(text)) {
       if (!this.photoSent && (this.lockRefusals ??= 0) < 2) {
         this.lockRefusals += 1;
+        if (await this.#freeFirst()) return refuse(FREE_FIRST);
         return refuse("Not sent: your line points him to a photo and no new one goes with it. Send a new one NOW: send_photo kind paid, with this line as its caption.");
       }
       // The model still did not send one, so the code does.
-      if (!this.photoSent && (await this.#attachNewPhoto(text))) return ok("Sent, as the caption of a new locked photo.");
+      if (!this.photoSent && !(await this.#freeFirst()) && (await this.#attachNewPhoto(text))) return ok("Sent, as the caption of a new locked photo.");
       text = withoutPointer(text);
       if (!text) return refuse("Not sent: no photo can go out now. Write the line again without pointing at any photo, lock or button.");
     }
@@ -1903,6 +1936,7 @@ export class JobTools {
       if (early === "light" && !(await this.#quotesHisAsk(args.his_ask))) return refuse(LIGHT_FAN_WAIT);
       // Owner, 16 Dec 2026: a quiet newcomer's first day is for getting to know each other; his own words open it.
       if ((await this.#gettingToKnow()) && !(await this.#quotesHisAsk(args.his_ask))) return refuse(GET_TO_KNOW);
+      if (await this.#freeFirst()) return refuse(FREE_FIRST);
       if (early === "early" && !this.earlyPaidNudged) {
         this.earlyPaidNudged = true;
         return refuse(EARLY_PAID);
