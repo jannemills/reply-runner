@@ -30,6 +30,9 @@ export const inFirstDay = (newestFirst, now = Date.now(), complete = false) => {
   return at > 0 && now - at < GET_TO_KNOW_MS;
 };
 
+/** His newest welcome is the follower one: he follows but has not subscribed, so Fanvue lets him write only after he adds a card (owner, 24 Dec 2026). */
+export const followerOnly = (newestFirst) => newestFirst.find((m) => WELCOME.test(String(m.type ?? "")))?.type === "AUTOMATED_NEW_FOLLOWER";
+
 const RE_SUBSCRIBED = /^AUTOMATED_RE_?SUBSCRIBED/;
 /**
  * When he subscribed again (ms), if that was in the last 48 hours and only automations and mass messages came after it; else 0.

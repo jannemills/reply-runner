@@ -3,7 +3,7 @@
 // Never print the job, the chat or Claude's output: this log is public.
 import { createApi } from "./fan/api.mjs";
 import { FALLBACK, runAgent, runFilter } from "./fan/claude.mjs";
-import { answeredSince, cameBackAt, freePhotoSince, herLastTypedAt, formatChat, isHandedOver, justJoined, lowSignalKind, needsReply, newCreatorMessages, newFanMessages, newestPersonal, reactedTo, researchNeedsReply, splitNotes, stillNewest, unansweredRuns, quietStarter, isIcebreaker, isEarlyChat, FAST_MODEL, styleRut } from "./fan/chat.mjs";
+import { answeredSince, cameBackAt, freePhotoSince, herLastTypedAt, formatChat, isHandedOver, justJoined, lowSignalKind, needsReply, newCreatorMessages, newFanMessages, newestPersonal, reactedTo, researchNeedsReply, splitNotes, stillNewest, unansweredRuns, quietStarter, isIcebreaker, isEarlyChat, FAST_MODEL, styleRut, followerOnly } from "./fan/chat.mjs";
 import { classifyPhoto, fanPhotoMessages } from "./fan/vision.mjs";
 import { startToolServer } from "./fan/mcp.mjs";
 import { JobTools, RESEARCH_TOOLS, toolsFor, conversationHot, oldChat, PACE_MAX_MS } from "./fan/tools.mjs";
@@ -224,7 +224,7 @@ if (jobRes.status === 404) {
       ...(thanks ? { thanks } : {}),
       ...(reaction ? { reaction } : {}),
       ...(engaged ? { engaged } : {}),
-      ...(reengage ? { reengageDays: Math.max(1, Math.round(quietMs / 86_400_000)), ...(hasWritten ? {} : { neverWrote: true }), ...(backAt ? { cameBack: true } : {}) } : {}),
+      ...(reengage ? { reengageDays: Math.max(1, Math.round(quietMs / 86_400_000)), ...(hasWritten ? {} : { neverWrote: true, ...(followerOnly(messages) ? { follower: true } : {}) }), ...(backAt ? { cameBack: true } : {}) } : {}),
     };
     // Owner, 22 Nov 2026 (replies within a minute): the safety filter, his lists and his notes load in parallel.
     const usaP = job.usaListUuid ? api.fanLists(fanUuid).catch(() => []) : Promise.resolve([]);
