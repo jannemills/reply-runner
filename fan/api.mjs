@@ -133,6 +133,9 @@ export function createApi(token, base = process.env.FAN_API_URL || "https://api.
       }
       return uuids;
     },
+    async deleteMessage(fanUuid, messageUuid) {
+      await call(`/chats/${fanUuid}/messages/${messageUuid}`, { method: "DELETE" });
+    },
     /** One page, newest first. Pass the oldest uuid seen so far to get the page before it. */
     async fetchMessages(fanUuid, before) {
       const anchor = before ? `&beforeMessageUuid=${before}` : "";
