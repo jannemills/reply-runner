@@ -462,10 +462,11 @@ function spentRefusal(insights, h) {
  * Owner, 6 Nov 2026: the replier may stop answering a fan it judges will never buy, but only after it really tried.
  * Why he may not be dropped yet, or null when he may. Hard limits only; whether he is a lost cause is the model's call.
  */
-export function notBuyingRefusal(insights, h, now, rules, { vip, noSale, followUp = false, payTrouble = false, toldToStop = false } = {}) {
+export function notBuyingRefusal(insights, h, now, rules, { vip, noSale, followUp = false, payTrouble = false, toldToStop = false, cannotPay = false } = {}) {
   if (vip) return "He is a VIP: never stop answering him.";
   // Owner, 10 Dec 2026: a never-paid fan who told her to stop goes to "ignore" at once; only money he has spent protects him.
-  if (toldToStop) return !insights ? "Could not read what he has spent. Keep answering." : spentRefusal(insights, h);
+  // Owner, 25 Dec 2026: the same for a never-paid fan who says he cannot pay.
+  if (toldToStop || cannotPay) return !insights ? "Could not read what he has spent. Keep answering." : spentRefusal(insights, h);
   if (noSale) return "He may not be sold to right now, so you cannot judge whether he would buy. Keep answering.";
   // Review, 28 Nov 2026: fans were dropped right after "I'll send you something small", after saying their card fails, hours after
   // subscribing again, and after five offers that all came on one day.
