@@ -82,7 +82,7 @@ const CANNOT_PAY = /\b(nemam|ne mogu|necu|ne placam|skupo|preskupo|can'?t|cannot
 export const raisesPaying = (fanText) => RAISES_PAYING.test(flat(fanText)) && !CANNOT_PAY.test(flat(fanText));
 export const saysCannotPay = (fanText) => CANNOT_PAY.test(flat(fanText));
 
-// Owner, 26 Dec 2026 (stenciling-parrotbill-465: "Sorry i cannot buy anything like that", answered and sent a $3 lock): a clear
+// Owner, 26 Dec 2026 (a fan who said so was still answered and sent a lock): a clear
 // "cannot pay" goes to "ignore" in code, not only when the model calls the tool. Narrow on purpose: a failing card and a price
 // complaint are not it, and CANNOT_PAY above is far too broad for this.
 const CANNOT_BUY = /\b((can ?not|can'?t|cant|(am |i'?m )?(not able|unable) to) (really )?(buy|pay|afford|purchase)|(have|got) no money|no money to|(don'?t|do not|dont) have (any |the )?money|i('?m| am|m) (totally |completely )?broke|nemam (nikakve )?(para|pare|novca|kinte)|ne mogu (da )?(platim|kupim|priustim))\b/;
