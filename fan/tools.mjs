@@ -404,7 +404,7 @@ export const NEWCOMER_FREE_AFTER_REPLIES = 5;
 export const NEWCOMER_FREE_GAP = 6;
 const ENGAGE_FIRST =
   "Not sent: he is new, he did not ask for a photo, and it is too soon for one (a free photo now, or again so soon, reads like a bot pushing pictures). " +
-  "Engage him with words: answer what he said, ask about him, give him a piece of you, flirt lightly, and do not offer or point at any photo. " +
+  "First engage, connect and be close to him, with words: answer what he said, pick up his own details, ask about him, give him a piece of you, flirt lightly, and do not offer or point at any photo. " +
   "Send it with send_reply. If he did ask to see you in words the system missed, call send_photo again with his exact words in his_ask.";
 // 23 Dec 2026: a $6 lock went out in the minute a fan said good night, with no good night back.
 const GOODBYE_NO_LOCK =
@@ -1038,7 +1038,7 @@ export class JobTools {
     const paced = await this.#freeTooSoon();
     if (!(await this.#gettingToKnow()) && (await this.#freeFirst())) {
       if (paced)
-        return "<before_you_write>\nHe is new: this reply is for engaging him, with words only. No free photo yet and no hint at one: answer him, ask about him, give him a piece of you, flirt lightly.\n</before_you_write>";
+        return "<before_you_write>\nHe is new: first engage, connect and be close to him, with words only. No free photo yet and no hint at one: answer what he said, pick up his own details, ask about him, give him a piece of you, flirt lightly.\n</before_you_write>";
       const owed = (await this.#photoAskOpen()) || (await this.#hotOpen());
       return owed
         ? "<before_you_write>\nHe has never paid and has had fewer than three free photos: answer him with a free one in this reply (send_photo kind free or send_moment_photos, your words as its line), called before any send_reply. No price yet.\n</before_you_write>"
@@ -1047,7 +1047,7 @@ export class JobTools {
     if (await this.#photoAskOpen()) lines.push("He asked to see you and there are photos for him: answer his ask with a photo (send_photo or send_ppv_pack, your words as its caption), called before any send_reply.");
     else if (await this.#hotOpen()) lines.push("He is hot right now: give him a priced step in this reply. Call send_photo kind paid first, before any send_reply, with a few words answering him as its caption (a fan who never paid: one single at $3-5; a buyer: at or above his level). Words only if he is sad, cannot pay or is leaving.");
     else if (await this.#gettingToKnow())
-      lines.push(`He arrived less than a day ago, has never paid and is only chatting: today is for getting to know each other. No paid photo and no hint at one; answer him, ask about him, give him a piece of you, flirt lightly, ${paced ? "no free photo yet, words only" : "a free photo where it fits"}. The moment he asks to see you, gets hot or shows he means to pay, the small first unlock ($3-5) goes out in that reply (put his exact words in his_ask if the system missed them).`);
+      lines.push(`He arrived less than a day ago, has never paid and is only chatting: today is for engaging him, connecting and being close to him. No paid photo and no hint at one; answer him, ask about him, give him a piece of you, flirt lightly, ${paced ? "no free photo yet, words only" : "a free photo where it fits"}. The moment he asks to see you, gets hot or shows he means to pay, the small first unlock ($3-5) goes out in that reply (put his exact words in his_ask if the system missed them).`);
     else if (!this.vip) {
       const limit = this.rules.freeTalkMaxReplies ?? 12;
       const chat = await this.readChat(SALES_HISTORY_MESSAGES).catch(() => null);
