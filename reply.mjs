@@ -30,6 +30,7 @@ const MAX_UNANSWERED_PLAIN_WINBACK = 2;
 const OPENER_SETTLE_MS = Number(process.env.OPENER_SETTLE_MS ?? 75_000);
 const AUTOMATION_QUIET_MS = 10 * 60_000;
 const SILENT_FAN_TOUCHES = 3;       // owner, 6 Dec 2026: her personal messages to a fan who has never written, then nothing until he writes
+const CHECKIN_MAX_UNANSWERED = 8; // owner, 25 Dec 2026: a check-in fan (job.checkIn) may get this many in a row
 const MAX_UNANSWERED_RUNS = 2;      // no follow-up or check-in once she already wrote this many times without an answer
 
 const jobUrl = `${WORKER_URL}/job/${JOB_ID}`;
@@ -181,7 +182,7 @@ if (jobRes.status === 404) {
       !wrote && !thanks && !reaction && !engaged && !!job.reengage && !!newest && newest.sender.uuid !== fanUuid && !openerTaken &&
       quietNeededHours > 0 && quietMs >= quietNeededHours * 3600_000;
     const followUp = !thanks && !reaction && !engaged && !reengage && !!job.followUpAfter && stillNewest(messages, job.followUpAfter);
-    const quietFollowUp = followUp && !job.noSale && !job.noOffers && quietStarter(messages, fanUuid);
+    const quietFollowUp = followUp && !job.checkIn && !job.noSale && !job.noOffers && quietStarter(messages, fanUuid);
     if (!wrote && !followUp && !thanks && !reaction && !engaged && !reengage) {
       console.log(job.reengage ? "nothing sent: quiet time not reached or his message is newest" : "nothing sent: already answered");
       return void (await post("", { done: true, skipped: "answered" }));
@@ -194,7 +195,7 @@ if (jobRes.status === 404) {
     // Chat review, 14 Nov 2026: at most two unanswered messages in a row from her before he writes again (a check-in the owner asked for still goes).
     const ownerAsked = !!job.reengage && job.reengage.quietHours < 0.1;
     // 5 Dec 2026: a silent joiner's three touches are the one planned exception to the two-in-a-row limit (touch 3 is her third line).
-    if ((followUp || reengage) && !ownerAsked && !(reengage && backAt) && unansweredRuns(messages, fanUuid) >= (reengage && job.opener && job.touch > 1 ? MAX_UNANSWERED_WINBACK : reengage && quietMs >= 2 * 86_400_000 ? MAX_UNANSWERED_PLAIN_WINBACK : MAX_UNANSWERED_RUNS))
+    if ((followUp || reengage) && !ownerAsked && !(reengage && backAt) && unansweredRuns(messages, fanUuid) >= (job.checkIn && followUp ? CHECKIN_MAX_UNANSWERED : reengage && job.opener && job.touch > 1 ? MAX_UNANSWERED_WINBACK : reengage && quietMs >= 2 * 86_400_000 ? MAX_UNANSWERED_PLAIN_WINBACK : MAX_UNANSWERED_RUNS))
       return void (console.log("nothing sent: she already has unanswered messages in a row"), await post("", { done: true, skipped: "answered" }));
 
     if (reengage || (!!engaged && !hasWritten)) {
