@@ -397,6 +397,15 @@ const FREE_FIRST =
   "Not sent: he has never paid you and has had fewer than three free photos from you, and those come first. Answer what he said or asked, warmly " +
   "and in your own words, and send send_photo kind free (from the free folders) or send_moment_photos with it: no price, no word about paying. " +
   "One per reply; the priced one comes after them, or at once when he explicitly asks for photos while the chat is hot.";
+// Owner, 26 Dec 2026 (a newcomer had three free photos in his first five minutes, asking for none): "we shouldn't rush to
+// send even free pictures to newcomers at first, let's engage first". In his first day a never-paid fan who writes gets a free photo
+// he did not ask for only after this many replies of hers, and again only after this many replies since her last one.
+export const NEWCOMER_FREE_AFTER_REPLIES = 5;
+export const NEWCOMER_FREE_GAP = 6;
+const ENGAGE_FIRST =
+  "Not sent: he is new, he did not ask for a photo, and it is too soon for one (a free photo now, or again so soon, reads like a bot pushing pictures). " +
+  "Engage him with words: answer what he said, ask about him, give him a piece of you, flirt lightly, and do not offer or point at any photo. " +
+  "Send it with send_reply. If he did ask to see you in words the system missed, call send_photo again with his exact words in his_ask.";
 // 23 Dec 2026: a $6 lock went out in the minute a fan said good night, with no good night back.
 const GOODBYE_NO_LOCK =
   "Not sent: his last message is a goodbye or good night, and a lock is not an answer to it. Send one short warm goodbye with send_reply; no photo, no price.";
@@ -779,12 +788,14 @@ export class JobTools {
       }
       case "send_photo":
         if (await this.#firstReply()) return refuse(FIRST_REPLY_NO_PHOTO);
+        if (args.kind !== "paid" && (await this.#freeTooSoon()) && !(await this.#quotesHisAsk(args.his_ask))) return refuse(ENGAGE_FIRST);
         return this.#exclusive("One photo per reply. Stop here.", () => this.#sendPhoto(args), () => this.photoSent);
       case "send_ppv_pack":
         if (await this.#firstReply()) return refuse(FIRST_REPLY_NO_PHOTO);
         return this.#exclusive("One photo message per reply. Stop here.", () => this.#sendPack(args), () => this.photoSent);
       case "send_moment_photos":
         if (await this.#firstReply()) return refuse(FIRST_REPLY_NO_PHOTO);
+        if (await this.#freeTooSoon()) return refuse(ENGAGE_FIRST);
         return this.#exclusive(
           this.vip ? `At most ${VIP_MOMENT_SETS_PER_REPLY} sets per reply. Stop here.` : "One free photo message from the sets per reply. Stop here.",
           () => this.#sendMomentPhotos(args),
@@ -792,9 +803,11 @@ export class JobTools {
         );
       case "send_selfie":
         if (await this.#firstReply()) return refuse(FIRST_REPLY_NO_PHOTO);
+        if (await this.#freeTooSoon()) return refuse(ENGAGE_FIRST);
         return this.#exclusive("One photo message per reply. Stop here.", () => this.#sendSelfie(args), () => this.photoSent || this.momentSent);
       case "send_free_ppv":
         if (await this.#firstReply()) return refuse(FIRST_REPLY_NO_PHOTO);
+        if (await this.#freeTooSoon()) return refuse(ENGAGE_FIRST);
         return this.#exclusive("One photo message per reply. Stop here.", () => this.#sendFreePpv(args), () => this.photoSent || this.momentSent);
       case "send_tip_photos":
         return this.#exclusive("One photo message per reply. Stop here.", () => this.#sendTipPhotos(args), () => this.photoSent || this.momentSent);
@@ -959,6 +972,23 @@ export class JobTools {
     return this.freeFirstKnown;
   }
 
+  /** True while a free photo he did not ask for would rush a newcomer (NEWCOMER_FREE_AFTER_REPLIES, NEWCOMER_FREE_GAP). */
+  async #freeTooSoon() {
+    if (this.vip || this.thanks || this.research) return false;
+    this.freeTooSoonKnown ??= (async () => {
+      const chat = await this.readChat(SALES_HISTORY_MESSAGES);
+      if (!inFirstDay(chat, this.now(), chat.length < SALES_HISTORY_MESSAGES)) return false;
+      // A fan who never wrote keeps his openers (the third one carries a free photo).
+      if (!chat.some((m) => m.sender?.uuid === this.fanUuid)) return false;
+      if (asksForPhoto(newFanMessages(chat, this.fanUuid)) || acceptsHerTease(chat, this.fanUuid)) return false;
+      const insights = await this.api.getFanInsights(this.fanUuid).catch(() => null);
+      if (!isFirstBuyer(insights, await this.#history(chat), this.vip)) return false;
+      const last = chat.findIndex((m) => m.sender?.uuid !== this.fanUuid && m.hasMedia && !m.pricing && !isAutomatedOrBroadcast(m));
+      return last < 0 ? herReplies(chat, this.fanUuid) < NEWCOMER_FREE_AFTER_REPLIES : herReplies(chat.slice(0, last), this.fanUuid) < NEWCOMER_FREE_GAP;
+    })().catch(() => false);
+    return this.freeTooSoonKnown;
+  }
+
   /** His newest line is a goodbye or good night, with no ask for a photo in it. */
   #leaving(messages) {
     const last = String(messages.find((m) => m.sender?.uuid === this.fanUuid)?.text ?? "");
@@ -1005,7 +1035,10 @@ export class JobTools {
     if (this.followUp || this.thanks || this.noSale || this.noOffers || this.research) return "";
     if (await this.#firstReply()) return "";
     const lines = [];
+    const paced = await this.#freeTooSoon();
     if (!(await this.#gettingToKnow()) && (await this.#freeFirst())) {
+      if (paced)
+        return "<before_you_write>\nHe is new: this reply is for engaging him, with words only. No free photo yet and no hint at one: answer him, ask about him, give him a piece of you, flirt lightly.\n</before_you_write>";
       const owed = (await this.#photoAskOpen()) || (await this.#hotOpen());
       return owed
         ? "<before_you_write>\nHe has never paid and has had fewer than three free photos: answer him with a free one in this reply (send_photo kind free or send_moment_photos, your words as its line), called before any send_reply. No price yet.\n</before_you_write>"
@@ -1014,7 +1047,7 @@ export class JobTools {
     if (await this.#photoAskOpen()) lines.push("He asked to see you and there are photos for him: answer his ask with a photo (send_photo or send_ppv_pack, your words as its caption), called before any send_reply.");
     else if (await this.#hotOpen()) lines.push("He is hot right now: give him a priced step in this reply. Call send_photo kind paid first, before any send_reply, with a few words answering him as its caption (a fan who never paid: one single at $3-5; a buyer: at or above his level). Words only if he is sad, cannot pay or is leaving.");
     else if (await this.#gettingToKnow())
-      lines.push("He arrived less than a day ago, has never paid and is only chatting: today is for getting to know each other. No paid photo and no hint at one; answer him, ask about him, give him a piece of you, flirt lightly, a free photo where it fits. The moment he asks to see you, gets hot or shows he means to pay, the small first unlock ($3-5) goes out in that reply (put his exact words in his_ask if the system missed them).");
+      lines.push(`He arrived less than a day ago, has never paid and is only chatting: today is for getting to know each other. No paid photo and no hint at one; answer him, ask about him, give him a piece of you, flirt lightly, ${paced ? "no free photo yet, words only" : "a free photo where it fits"}. The moment he asks to see you, gets hot or shows he means to pay, the small first unlock ($3-5) goes out in that reply (put his exact words in his_ask if the system missed them).`);
     else if (!this.vip) {
       const limit = this.rules.freeTalkMaxReplies ?? 12;
       const chat = await this.readChat(SALES_HISTORY_MESSAGES).catch(() => null);
@@ -1217,7 +1250,7 @@ export class JobTools {
     }
 
     // Owner, 6 Dec 2026: a hot fan, a newcomer included, is never answered with words only while a paid photo may go out. Once per reply.
-    if (!firstReply && !this.photoSent && !this.photoTried && !this.photoNudged && !this.hotNudged && !this.followUp && !this.thanks && !this.noSale && !this.noOffers && !this.research && (await this.#hotOpen())) {
+    if (!firstReply && !this.photoSent && !this.photoTried && !this.photoNudged && !this.hotNudged && !this.followUp && !this.thanks && !this.noSale && !this.noOffers && !this.research && (await this.#hotOpen()) && !((await this.#freeTooSoon()) && (await this.#freeFirst()))) {
       this.hotNudged = true;
       this.offerOwed = true;
       return refuse((await this.#freeFirst()) ? FREE_FIRST : HOT_NO_OFFER);
@@ -1399,7 +1432,7 @@ export class JobTools {
     if (!this.paidSent && pointsAtPhoto(text)) {
       if (!this.photoSent && (this.lockRefusals ??= 0) < 2) {
         this.lockRefusals += 1;
-        if (await this.#freeFirst()) return refuse(FREE_FIRST);
+        if (await this.#freeFirst()) return refuse((await this.#freeTooSoon()) ? ENGAGE_FIRST : FREE_FIRST);
         return refuse("Not sent: your line points him to a photo and no new one goes with it. Send a new one NOW: send_photo kind paid, with this line as its caption.");
       }
       // The model still did not send one, so the code does.
@@ -2010,7 +2043,7 @@ export class JobTools {
       if (early === "light" && !(await this.#quotesHisAsk(args.his_ask))) return refuse(LIGHT_FAN_WAIT);
       // Owner, 16 Dec 2026: a quiet newcomer's first day is for getting to know each other; his own words open it.
       if ((await this.#gettingToKnow()) && !(await this.#quotesHisAsk(args.his_ask))) return refuse(GET_TO_KNOW);
-      if (await this.#freeFirst()) return refuse(FREE_FIRST);
+      if (await this.#freeFirst()) return refuse((await this.#freeTooSoon()) ? ENGAGE_FIRST : FREE_FIRST);
       if (early === "early" && !this.earlyPaidNudged) {
         this.earlyPaidNudged = true;
         return refuse(EARLY_PAID);
