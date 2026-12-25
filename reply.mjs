@@ -292,6 +292,7 @@ if (jobRes.status === 404) {
       trimChat: !!job.trimChat,
       sendAt: followUp || early ? undefined : job.sendAt, // owner, 9 Dec 2026: the first 10 replies are never held
       identityReply: agent.identityReply,
+      aiReply: agent.aiReply,
       rules: job.rules,
       usaListUuid: job.usaListUuid,
       ignoreListUuid: job.ignoreListUuid,

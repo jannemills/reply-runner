@@ -644,7 +644,7 @@ export class JobTools {
    * @param {string=} o.ignoreListUuid
    * @param {() => Promise<{ok: boolean, reason?: string}>} o.gate asks the Worker whether sending is still allowed (pause, daily cap)
    */
-  constructor({ api, fanUuid, newestUuid, followUp, retryOffer, freeHook, thanks, tipGift, noSale, noOffers, freePpv, vip, trimChat, research, voice, speakFn, sendAt, rules, usaListUuid, ignoreListUuid, gate, lines, sleep, now, random, identityReply }) {
+  constructor({ api, fanUuid, newestUuid, followUp, retryOffer, freeHook, thanks, tipGift, noSale, noOffers, freePpv, vip, trimChat, research, voice, speakFn, sendAt, rules, usaListUuid, ignoreListUuid, gate, lines, sleep, now, random, identityReply, aiReply }) {
     // fv-17 check, 28 Nov 2026: the same sentence went to several fans within hours. lines.check(hashes) says whether one of these
     // six-word runs went to any fan in the last 48 h; lines.add(hashes) records a sent reply. Only hashes leave the runner, never text.
     this.lines = lines ?? null;
@@ -673,6 +673,7 @@ export class JobTools {
     this.ignoreListUuid = ignoreListUuid;
     this.gate = gate;
     this.identityReply = identityReply;
+    this.aiReply = aiReply;
     this.sleep = sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
     this.now = now ?? (() => Date.now());
     this.random = random ?? Math.random;
@@ -1151,6 +1152,13 @@ export class JobTools {
     if (!this.#anchorOk(latest)) {
       this.wroteAgain = true;
       return refuse("The chat changed. Do not reply. Stop here.");
+    }
+
+    // Owner, 25 Dec 2026: the fixed comeback to "you're AI" goes out as written, every time, although it names AI.
+    if (!this.research && this.aiReply && reply.trim().replace(/[‘’]/g, "'").toLowerCase() === this.aiReply.toLowerCase()) {
+      await this.#sendPart(this.aiReply, true);
+      await api.putNotes(fanUuid, withReplyCount(await api.getNotes(fanUuid))).catch(() => {});
+      return ok("Sent.");
     }
 
     let text = finalText(reply);
