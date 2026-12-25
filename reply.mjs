@@ -7,7 +7,7 @@ import { answeredSince, cameBackAt, freePhotoSince, herLastTypedAt, formatChat, 
 import { classifyPhoto, fanPhotoMessages } from "./fan/vision.mjs";
 import { startToolServer } from "./fan/mcp.mjs";
 import { JobTools, RESEARCH_TOOLS, toolsFor, conversationHot, oldChat, PACE_MAX_MS } from "./fan/tools.mjs";
-import { postBuyRetry } from "./fan/sales.mjs";
+import { postBuyRetry, saysCannotBuy } from "./fan/sales.mjs";
 import { thanksText, THANKS_RE } from "./fan/thanks.mjs";
 
 const { JOB_ID, WORKER_URL, JOB_SECRET } = process.env;
@@ -329,7 +329,11 @@ if (jobRes.status === 404) {
     try {
       console.log(`model: ${/^claude-[a-z0-9-]+$/.test(String(agent.model)) ? agent.model : `other (${typeof agent.model}; keys ${Object.keys(agent).filter((k) => /^[a-zA-Z]{1,20}$/.test(k)).join(",")})`}`); // a model id or key names, never chat text
       const args = { ...agent, toolNames: toolsFor(!!job.freePpv).map((t) => t.name), mcpUrl: server.url, mcpKey: server.key };
-      await runAgent(args);
+      // Owner, 26 Dec 2026: a never-paid fan who says he cannot pay is ignored at once, without a reply (spenders and VIPs are
+      // protected by the tool itself).
+      if (plain && !job.tip && saysCannotBuy(newFanMessages(messages, fanUuid)) && (await safeP))
+        await tools.call("stop_non_buyer", { reason: "says he cannot pay", cannot_pay: true });
+      if (!tools.notBuying) await runAgent(args);
       // 28 Nov 2026: a new subscriber's "Hi" ran on Haiku, which ended without sending anything; another run had every send refused
       // and ended too. Both fans waited for the sweep. A run that sent nothing for what he wrote is run once more at once: on another
       // model when it never tried to answer, on the same one when its sends were refused.

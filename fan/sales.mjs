@@ -82,6 +82,16 @@ const CANNOT_PAY = /\b(nemam|ne mogu|necu|ne placam|skupo|preskupo|can'?t|cannot
 export const raisesPaying = (fanText) => RAISES_PAYING.test(flat(fanText)) && !CANNOT_PAY.test(flat(fanText));
 export const saysCannotPay = (fanText) => CANNOT_PAY.test(flat(fanText));
 
+// Owner, 26 Dec 2026 (stenciling-parrotbill-465: "Sorry i cannot buy anything like that", answered and sent a $3 lock): a clear
+// "cannot pay" goes to "ignore" in code, not only when the model calls the tool. Narrow on purpose: a failing card and a price
+// complaint are not it, and CANNOT_PAY above is far too broad for this.
+const CANNOT_BUY = /\b((can ?not|can'?t|cant|(am |i'?m )?(not able|unable) to) (really )?(buy|pay|afford|purchase)|(have|got) no money|no money to|(don'?t|do not|dont) have (any |the )?money|i('?m| am|m) (totally |completely )?broke|nemam (nikakve )?(para|pare|novca|kinte)|ne mogu (da )?(platim|kupim|priustim))\b/;
+const NOT_THAT = /\b(card|declin\w*|bank|wallet|payment|error|work\w*|how|more than|that much|so much|right now|yet|today|until|till|but|kartic\w*|banka)\b|\bbuy (you|u)\b/;
+export const saysCannotBuy = (fanText) => String(fanText ?? "").split("\n").some((line) => {
+  const t = flat(line);
+  return CANNOT_BUY.test(t) && !NOT_THAT.test(t);
+});
+
 const isAiRefurbished = (m) => /ai image/i.test(m.name ?? "");
 
 const describe = (m) => String(m?.description ?? m?.tags?.description ?? "").toLowerCase();
