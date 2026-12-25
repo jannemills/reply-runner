@@ -1258,7 +1258,7 @@ export class JobTools {
 
     // Owner, 10 Dec 2026 ("be smart and always sell"): in 34 of 47 runs a photo was picked, a hold refused it and only words went out.
     // Words in its place are held once (twice for a hot fan, yeasty-chicken-477); the model judges, never when he is busy, leaving or short.
-    if (!firstReply && !this.photoSent && this.photoTried && this.picked && !this.followUp && !this.thanks && !this.noSale && !this.noOffers && !this.research) {
+    if (!firstReply && !this.photoSent && this.photoTried && this.picked && !this.wordsOrdered && !this.followUp && !this.thanks && !this.noSale && !this.noOffers && !this.research) {
       const his = newFanMessages(latest, fanUuid);
       const free = !saysBusy(his) && !saysGoodbye(his) && !saysCannotPay(his);
       if (free && (this.unsentRefusals ??= 0) < ((await this.#hotOpen()) ? 2 : 1)) {
@@ -1281,8 +1281,8 @@ export class JobTools {
         const history = await this.#history(chat);
         const allowed = !photoRefusal("paid", history, this.now(), this.rules.minPriceUsd, this.rules, false);
         if (allowed) {
+          // 26 Dec 2026: this refusal itself allows words, so it must not arm the "call a photo tool" reminder.
           this.stallNudged = true;
-          this.offerOwed = true;
           return refuse(
             `Not sent: your $${stall.priceUsd} ${stall.pack ? "pack" : "photo"} from ${stall.minutes} min ago is still locked, he has written ${stall.fan} messages since and you answered ${stall.her} times in words only. ` +
               "Pointing at the locked one again does not sell; it never has. Do not mention it in this reply. " +
@@ -2185,6 +2185,7 @@ export class JobTools {
     // 48 h review, 12 Dec 2026: a fan who wrote "I can't see it" got nine locks in two hours. A new lock is not the answer. Held once.
     if (!this.openLockNudged && cannotOpen(his) && history.open?.length) {
       this.openLockNudged = true;
+      this.wordsOrdered = true;
       return `Not sent: he says he cannot open or see the locked photo he already has, and another lock on top does not help him. Tell him in words (send_reply) that it costs $${history.open[0].usd} and opens when he taps it and pays with a card. Once he has it open, or asks for another one, call this again.`;
     }
     // A brand-new fan (his first message under 10 minutes ago) gets a real exchange first, even when he is hot, unless he asks for it.
@@ -2201,6 +2202,9 @@ export class JobTools {
     // Owner, 7 Dec 2026 (compact-wildcat-362 asked something explicit and got "I'll keep that a mystery"): an explicit question is heat.
     if (!this.questionNudged && !history.payIntent && !history.photoAsk && asksHer(his) && !isHot(his)) {
       this.questionNudged = true;
+      // 26 Dec 2026: a hold that orders words was followed by "the photo you picked has not gone out": the model went round
+      // for up to a minute, he wrote again, and the reply was dropped. After this hold the words go out.
+      this.wordsOrdered = true;
       return "Not sent: his last message asks you something (a question, or to talk somewhere else), and a lock is not an answer. Answer him in words now with send_reply (another channel: say kindly that you only chat here). If the mood is hot after that, call this again and it goes out with your answer.";
     }
     if (!this.busyNudged && !history.payIntent && !history.photoAsk && (saysBusy(his) || saysGoodbye(his))) {
