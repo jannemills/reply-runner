@@ -151,7 +151,7 @@ export const TOOLS = [
   {
     name: "send_free_ppv",
     description:
-      "Only for a fan the owner gives paid photos for free, to win his tips (owner, 17 Dec 2026). Sends him, UNLOCKED and with no price, either one photo from the paid \"ppv\" stock (set: false) or one whole \"ppv N\" set in one message (set: true), picked for you, unseen by him. One call sends. Only when he asks for photos or more of you, or the chat is hot and he shows he wants to tip (owner, 17 Dec 2026, later); otherwise it is refused. If he did that in words the system missed, copy his exact words into his_ask. One photo message per reply. Caption: a few warm or playful words; never a price, never the word tip, never \"for free\". It may be refused; the result says why.",
+      "Only for a fan the owner gives paid photos for free, to win his tips (owner, 17 Dec 2026). Sends him, UNLOCKED and with no price, either one photo from the paid \"ppv\" stock (set: false) or one whole \"ppv N\" set in one message (set: true), picked for you, unseen by him. One call sends. Only within 24 hours after he tipped (owner, 27 Dec 2026); before a tip it is refused and only free photos go to him. After a tip, send what you judge fits the chat. One photo message per reply. Caption: a few warm or playful words; never a price, never the word tip, never \"for free\". It may be refused; the result says why.",
     inputSchema: {
       type: "object",
       properties: {
@@ -159,7 +159,6 @@ export const TOOLS = [
         text: { type: "string", description: "One short line that says nothing about what is in the photos." },
         nude: { type: "boolean", description: "True only if the chat already promised him a nude." },
         wants: { type: "array", maxItems: 3, items: { type: "string" }, description: "What he asked to see, as one to three plain English keywords. Leave out when he asked for nothing specific." },
-        his_ask: { type: "string", description: "Only if he asked for photos, or is hot and said he wants to tip, in words the system missed: copy those exact words of his here." },
       },
       required: ["set", "text"],
       additionalProperties: false,
@@ -239,18 +238,16 @@ export const TOOLS = [
 
 // Research chats with creators we follow: read, take notes, reply. Nothing that sells, hands over or touches lists.
 /**
- * Owner, 17 Dec 2026 (later, vivid-prawn-53): "we stop sending ppvs as free until he asks for such ones or the conversation goes
- * into hot and he wills to give tips". A free ppv goes out only when his recent lines ask for photos, or are hot and show he wants
- * to tip (or the model quotes such words of his in his_ask).
+ * Owner, 27 Dec 2026 (vivid-prawn-53): "we can send only free pictures before a tip, after the tip we send any we think it's ok".
+ * A ppv photo or set goes to him unlocked only within TIP_OPENS_PPV_MS of his latest tip; which one, and whether, the model judges.
+ * Supersedes the 17 Dec rule that his ask alone, or heat plus a wish to tip, opened it.
  */
-const TIP_INTENT = /\b(tip\w*|cast\w*|napojnic\w*|send you (some )?money|spoil you|treat you|support you|pocastim|castim)\b/;
-export const freePpvOpen = (hisText) => {
-  const t = String(hisText ?? "");
-  return asksForPhoto(t) || ((isHot(t) || WARM.test(t)) && (raisesPaying(t) || TIP_INTENT.test(t.toLowerCase())));
-};
+export const TIP_OPENS_PPV_MS = 24 * 60 * 60 * 1000;
+export const freePpvOpen = (messages, fanUuid, nowMs) =>
+  messages.some((m) => m.sender?.uuid === fanUuid && m.type === "TIP" && nowMs - Date.parse(m.sentAt) < TIP_OPENS_PPV_MS);
 const FREE_PPV_WAIT =
-  "Not sent: free ppv waits until he asks for photos or more of you, or the chat is hot and he shows he wants to tip (owner, 17 Dec 2026). " +
-  "Answer him in words now (warm, flirty, a light tease is fine). If he did ask or said he wants to tip in words the system missed, call again with his exact words in his_ask.";
+  "Not sent: before a tip only free pictures go to him (owner, 27 Dec 2026), and he has not tipped in the last 24 hours. " +
+  "If he asked to see you, send a free photo (send_photo kind free, or send_moment_photos). Otherwise answer him in words. Never tell him about this rule.";
 
 /** Owner, 17 Dec 2026: send_free_ppv is offered only to a fan on FREE_PPV_FAN_UUIDS. */
 export const toolsFor = (freePpv) => TOOLS.filter((t) => freePpv || t.name !== "send_free_ppv");
@@ -1819,7 +1816,7 @@ export class JobTools {
       this.wroteAgain = true;
       return refuse("The chat changed. Send nothing more. Stop here.");
     }
-    if (!freePpvOpen(hisRecentLines(messages, fanUuid, 6).join("\n")) && !(await this.#quotesHisAsk(args.his_ask))) return refuse(FREE_PPV_WAIT);
+    if (!freePpvOpen(messages, fanUuid, this.now())) return refuse(FREE_PPV_WAIT);
     const wrongLanguage = this.#languageRefusal(messages, text);
     if (wrongLanguage) return refuse(wrongLanguage);
     const pool = await this.#getPool();
