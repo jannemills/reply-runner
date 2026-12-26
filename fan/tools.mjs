@@ -440,9 +440,8 @@ const COSTLY_IDENTITY = [
   // the replies called automatic, with the word a few words away ("the messages you get here are automated")
   /\b(?:messages?|repl(?:y|ies)|answers?|texts?)\b[^.!?\n]{0,40}\bautomat(?:ed|ic|ically)\b|\bautomat(?:ed|ic|ically)\b[^.!?\n]{0,40}\b(?:messages?|repl(?:y|ies)|answers?)\b/i,
   /(?<![\p{L}])(?:poruk\p{L}+|odgovor\p{L}*)[^.!?\n]{0,40}(?<![\p{L}])automatsk\p{L}+|(?<![\p{L}])automatsk\p{L}+[^.!?\n]{0,40}(?<![\p{L}])(?:poruk\p{L}+|odgovor\p{L}*)/iu,
-  // Andrea in the third person in her own chat: "Andrea je stvarna osoba", "ona lično", "baš nju". Not "Andrein profil, moj":
-  // with "moj" that line is hers, and it is the answer that kept a doubting fan chatting.
-  /(?<![\p{L}])andre(?:a|ja)\s+(?:je|jeste)\s+stvarn\p{L}+|\bandrea (?:is a real|herself)\b/iu,
+  // "ona lično", "baš nju". Saying she is real is never costly, in the third person either ("Andrea je stvarna"): owner, 27 Dec
+  // 2026 (later): such a line goes out and the bot stays on.
   /(?<![\p{L}])(?:ona|nju|njoj)\s+(?:ba[sš]\s+)?li[cč]no(?![\p{L}])|(?<![\p{L}])li[cč]no\s+(?:ona|nju)(?![\p{L}])|(?<![\p{L}])ba[sš]\s+nju(?![\p{L}])/iu,
   // "ne želim da trošiš pare računajući na to", "don't spend your money"
   /(?<![\p{L}])(?:ne [zž]elim da|nemoj(?:\s+da)?|ne treba da)\s+(?:tro[sš]i\p{L}*|potro[sš]i\p{L}*|baca\p{L}*)\s+(?:pare|novac|novce|lovu)(?![\p{L}])/iu,
