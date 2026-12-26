@@ -170,7 +170,7 @@ export function poolForFan(pool, fanUuid) {
   const from = PHOTO_FROM_BY_FAN[fanUuid];
   if (!pool || !from) return pool;
   const keep = (list) => (list ?? []).filter((p) => p.createdAt >= from);
-  return { ...pool, free: keep(pool.free), ppv: keep(pool.ppv), vipExtra: [], sets: (pool.sets ?? []).map((s) => ({ ...s, photos: keep(s.photos) })) };
+  return { ...pool, free: keep(pool.free), ppv: keep(pool.ppv), cheap: keep(pool.cheap), vipExtra: [], sets: (pool.sets ?? []).map((s) => ({ ...s, photos: keep(s.photos) })) };
 }
 
 /** Media of every vault folder named "free <something>" (owner, 24 Nov 2026), newest folder first. Never throws. */
@@ -180,11 +180,15 @@ export async function freshFolderMedia(api) {
   return Promise.all(names.map((f) => Promise.resolve().then(() => api.listFolderMedia(f.name)).catch(() => [])));
 }
 
+export const FIRST_PPV_FOLDER = "ppv_first_ones_cheaper";
+
 /** The photos the sell phase may use: ready images in the vault folders "free" and "ppv", minus the "AI Images" folder. */
 export async function buildPool(api) {
-  const [free, ppv, ai, posted, scheduled] = await Promise.all([
+  const [free, ppv, cheap, ai, posted, scheduled] = await Promise.all([
     api.listFolderMedia("free"),
     api.listFolderMedia("ppv"),
+    // Owner, 26 Dec 2026: the cheaper paid singles for a fan's first unlock. Optional.
+    api.listFolderMedia(FIRST_PPV_FOLDER).catch(() => []),
     // Owner may delete or rename optional folders (6 Nov 2026: optional folders were gone and a 404 there
     // broke the whole pool, so no fan got any photo for hours). Only "free" and "ppv" are required.
     api.listFolderMedia("AI Images").catch(() => []),
@@ -197,12 +201,12 @@ export async function buildPool(api) {
   const [freshMedia, selfies, setFolders] = await Promise.all([freshFolderMedia(api), selfieFolderMedia(api), ppvSetFolderMedia(api)]);
   // Owner, 8 Dec 2026: Fanvue's automatic welcome sends "incomer_welcome" free to new fans, so it is never sold or sent again,
   // whichever paid folder holds it.
-  for (const m of [...ppv, ...setFolders.flatMap((f) => f.media)]) if (isWelcomePhoto(m.name)) skip.add(m.uuid);
+  for (const m of [...ppv, ...cheap, ...setFolders.flatMap((f) => f.media)]) if (isWelcomePhoto(m.name)) skip.add(m.uuid);
   // Owner, 3 Dec 2026: the "ppv N (...)" folders are paid sets, sent whole; their photos (and the folder's "preview" file) never go out free.
   const setIds = new Set(setFolders.flatMap((f) => f.media.map((m) => m.uuid)));
   // Owner, 28 Nov 2026 ("we should only send the ppv as ppv - never free"): a photo that sits in "ppv" never goes out free: not as a
   // free photo, gift, selfie, set or pack preview.
-  const ppvIds = new Set(ppv.map((m) => m.uuid));
+  const ppvIds = new Set([...ppv, ...cheap].map((m) => m.uuid));
   const freeFrom = (media) => poolFrom(media, skip).filter((p) => !ppvIds.has(p.uuid) && !setIds.has(p.uuid));
   const fresh = freeFrom(freshMedia.flat()).map((p) => ({ ...p, fresh: true }));
   const freshIds = new Set(fresh.map((p) => p.uuid));
@@ -220,7 +224,7 @@ export async function buildPool(api) {
     })
     .filter((s) => s.photos.length);
   // Owner, 3 Dec 2026: no top-up from the warm-up folders any more (VIP_EXTRA_FOLDERS); "ppv" singles and the sets are all that is sold.
-  return { free: [...fresh, ...freeFrom(free).filter((p) => !freshIds.has(p.uuid))], ppv: ppvPool, vipExtra: [], ppvIds, sets, setIds };
+  return { free: [...fresh, ...freeFrom(free).filter((p) => !freshIds.has(p.uuid))], ppv: ppvPool, cheap: paidOnly(cheap), vipExtra: [], ppvIds, sets, setIds };
 }
 
 /**
@@ -256,6 +260,12 @@ async function selfieFolderMedia(api) {
 
 /** The single paid photos he can still be sold, all from "ppv": never offered first, then ones he was offered and never bought. */
 export function paidCandidates(pool, h, vip) {
+  // Owner, 26 Dec 2026: a fan who never paid is offered the "ppv_first_ones_cheaper" photos first; after a purchase, only "ppv".
+  if (h.firstBuyer ?? (!vip && !h.bought)) {
+    const cheap = (pool.cheap ?? []).filter((p) => !h.seen.has(p.uuid));
+    const fresh = cheap.filter((p) => !h.offeredBefore.has(p.uuid));
+    if (cheap.length) return fresh.length ? fresh : cheap;
+  }
   // Never offered first; then paid photos he was offered before and never bought (owner, 26 Nov 2026).
   const ppv = pool.ppv.filter((p) => !h.seen.has(p.uuid));
   const neverOffered = ppv.filter((p) => !h.offeredBefore.has(p.uuid));
@@ -392,7 +402,7 @@ export function salesHistory(messages, fanUuid, now, rules) {
 const JOINED = /^AUTOMATED_(NEW_(FOLLOWER|SUBSCRIBER|FREE_TRIAL)|RE_?SUBSCRIBED)/;
 
 /** Every photo list of the pool, the set photos and set previews included. */
-export const poolLists = (pool) => [pool?.ppv ?? [], pool?.free ?? [], pool?.vipExtra ?? [], ...(pool?.sets ?? []).flatMap((s) => [s.photos, s.preview ? [s.preview] : []])];
+export const poolLists = (pool) => [pool?.ppv ?? [], pool?.cheap ?? [], pool?.free ?? [], pool?.vipExtra ?? [], ...(pool?.sets ?? []).flatMap((s) => [s.photos, s.preview ? [s.preview] : []])];
 
 /** A pool photo by its id, from any list of the pool. */
 export function poolItem(pool, uuid) {

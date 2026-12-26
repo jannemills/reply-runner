@@ -1150,7 +1150,7 @@ export class JobTools {
     const inSets = new Set(media.flat().map((m) => m.uuid));
     if (!inSets.size) return pool;
     const keep = (list) => (list ?? []).filter((p) => !inSets.has(p.uuid));
-    return { ...pool, free: keep(pool.free), ppv: keep(pool.ppv), vipExtra: [] };
+    return { ...pool, free: keep(pool.free), ppv: keep(pool.ppv), cheap: keep(pool.cheap), vipExtra: [] };
   }
 
   /**
