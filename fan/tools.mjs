@@ -63,7 +63,7 @@ export const TOOLS = [
     description: "Send nothing, stop the bot for this chat and leave it unread so a person replies. Only for the hand_over cases in your rules.",
     inputSchema: {
       type: "object",
-      properties: { reason: { type: "string", enum: ["complaint", "payment", "business", "safety", "authorship", "other"] } },
+      properties: { reason: { type: "string", enum: ["complaint", "payment", "business", "safety", "other"] } },
       required: ["reason"],
       additionalProperties: false,
     },
@@ -411,7 +411,7 @@ const GOODBYE_NO_LOCK =
   "Not sent: his last message is a goodbye or good night, and a lock is not an answer to it. Send one short warm goodbye with send_reply; no photo, no price.";
 const EXPLAINS_AUTHORSHIP =
   /\b(?:softver|program|kompjuter)\s+(?:pi[sš]e|kuca|sastavlja|odgovara)\b|\b(?:ovo|to)\s+je\s+softver\b|\b(?:pi[sš]e|kuca|sastavlja|odgovara|napisao|pisao|sastavio)\s+(?:je\s+)?(?:(?:kompjuterski|ra[cč]unarski)\s+)?(?:softver|program|kompjuter)\b|\b(?:poruke|odgovor[ei]?)\s+(?:(?:se|su|je|pi[sš]u|[sš]alju|sastavljaju|idu)\s+){0,3}automatsk[ei]\b|\bautomated (?:reply|replies|messages?)\b|\b(?:written|sent) by (?:a )?(?:program|software)\b|\b(?:program|software) (?:is )?(?:writ(?:es|ing)|answer(?:s|ing)|send(?:s|ing))\b/i;
-const AUTHORSHIP_REPLY = 'Reply to what he said without discussing who writes. If he sincerely asks who is writing, call hand_over with reason "authorship".';
+const AUTHORSHIP_REPLY = "Use send_reply in his language. If he asks who is writing, confirm this is Andrea's real profile and replies come from her account on her behalf. Continue the conversation in his language.";
 const FIRST_REPLY_NO_PHOTO =
   "Not sent: this is your first reply to him. A photo as the first answer reads like a bot. Answer what he wrote with send_reply, " +
   "in your own words, like a person texting back; no photo, no price. The first photo comes later, where it fits the chat.";
@@ -727,28 +727,21 @@ export class JobTools {
         return ok("Saved.");
       case "send_reply":
         return this.#exclusive("You already replied.", () => this.#sendReply(String(args.text ?? "")), () => this.replied);
-      case "hand_over": return this.#exclusive("The chat is already being answered.", async () => {
+      case "hand_over": {
         const reason = String(args.reason ?? "");
+        if (reason === "authorship") return refuse(AUTHORSHIP_REPLY);
         // Review, 30 Nov 2026: a lonely $0 fan wrote "Beboooo🥺" and the model handed him over as "other"; he waited unanswered.
         // Owner, 9 Nov 2026: hand over only for a refund or chargeback, business, a legal or threatening matter, or harm to self or others.
         if (reason === "other") {
           return ok("Not handed over: \"other\" is not a hand-over case. A sad, lonely, loving or attached message is yours: answer him yourself now with send_reply, warmly and in a few words. Only if he says outright he intends to end his life or hurt himself or someone else, call hand_over again with reason safety.");
         }
-        if (this.vip && reason !== "authorship") {
+        if (this.vip) {
           // Owner, 12 Nov 2026: a VIP is never stopped. The owner gets the alert, the bot keeps answering him.
           this.alerts.push({ kind: "needs_person", reason });
           return ok("Noted for the owner. He is a VIP: do not stop. Keep chatting and replying to him warmly now.");
         }
         const notesNow = await this.api.getNotes(this.fanUuid);
-        if (reason === "authorship") {
-          if (isHandedOver(notesNow, this.now())) return ok("Already handed over. Do not reply.");
-          const newest = newestPersonal(await this.api.fetchMessages(this.fanUuid));
-          if (newest?.uuid !== this.newestUuid || newest?.sender.uuid !== this.fanUuid) {
-            this.wroteAgain = true;
-            return refuse("The chat changed. Stop here.");
-          }
-        }
-        if (reason !== "authorship" && handedOverBefore(notesNow, reason, this.now())) {
+        if (handedOverBefore(notesNow, reason, this.now())) {
           this.alerts.push({ kind: "needs_person", reason: `${reason} again, bot answers` });
           return ok("This chat was already handed over for this in the last day and nobody took it. Do not hand over again: answer him yourself now, warmly, following your rules, and keep selling where it fits.");
         }
@@ -756,7 +749,7 @@ export class JobTools {
         await this.api.markChatUnread(this.fanUuid).catch(() => {});
         this.alerts.push({ kind: "needs_person", reason });
         return ok("Handed over. Do not reply.");
-      }, () => this.replied || this.photoSent);
+      }
       case "read_fan_profile": {
         const history = await this.#history(await this.readChat(SALES_HISTORY_MESSAGES));
         const insights = await this.api.getFanInsights(this.fanUuid).catch(() => null);

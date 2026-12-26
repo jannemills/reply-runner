@@ -372,7 +372,6 @@ const STOP_REASONS = {
   complaint: "he has a complaint",
   payment: "he has a payment or purchase problem",
   business: "he made a business proposal",
-  authorship: "he asked who writes the replies",
 };
 
 /** Only your part of the note counts, so nothing the bot writes as memory can start or stop it. */
@@ -382,6 +381,7 @@ export const HAND_OVER_TTL_MS = 3 * 60 * 60 * 1000;
 export const isHandedOver = (notes, now = Date.now()) =>
   splitNotes(notes).own.split("\n").some((line) => {
     if (!line.startsWith(STOP_LINE)) return false;
+    if (line.startsWith(`${STOP_LINE}: he asked who writes the replies (`)) return false;
     const at = Number(/\[t=(\d+)\]/.exec(line)?.[1]);
     return !!at && now - at < HAND_OVER_TTL_MS; // owner, 12 Nov 2026: an old line without a stamp no longer blocks a chat forever
   });
