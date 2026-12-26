@@ -372,6 +372,7 @@ const STOP_REASONS = {
   complaint: "he has a complaint",
   payment: "he has a payment or purchase problem",
   business: "he made a business proposal",
+  authorship: "he asked who writes the replies",
 };
 
 /** Only your part of the note counts, so nothing the bot writes as memory can start or stop it. */

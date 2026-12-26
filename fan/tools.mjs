@@ -63,7 +63,7 @@ export const TOOLS = [
     description: "Send nothing, stop the bot for this chat and leave it unread so a person replies. Only for the hand_over cases in your rules.",
     inputSchema: {
       type: "object",
-      properties: { reason: { type: "string", enum: ["complaint", "payment", "business", "safety", "other"] } },
+      properties: { reason: { type: "string", enum: ["complaint", "payment", "business", "safety", "authorship", "other"] } },
       required: ["reason"],
       additionalProperties: false,
     },
@@ -409,10 +409,9 @@ const ENGAGE_FIRST =
 // 23 Dec 2026: a $6 lock went out in the minute a fan said good night, with no good night back.
 const GOODBYE_NO_LOCK =
   "Not sent: his last message is a goodbye or good night, and a lock is not an answer to it. Send one short warm goodbye with send_reply; no photo, no price.";
-// 23 Dec 2026: after one honest line about software she brought it up twice more, and the fan pulled away. Say it once.
-const SAYS_SOFTWARE =
-  /(pi[sš]e\s+(je\s+)?softver|pisao\s+(je\s+)?softver|(ovo|to)\s+je\s+softver|softver\s+(pi[sš]e|odgovara)|written by (a )?(software|program)|(this|it) is (a )?software|software (is )?(writing|answering)|automated (reply|replies|message))/i;
-const ASKS_SOFTWARE = /(softver|software|\bbot\b|automat|\bai\b|\breal\b|prava si|jesi (li )?prava|who (is )?writ|ko (ti )?pi[sš]e)/i;
+const EXPLAINS_AUTHORSHIP =
+  /\b(?:softver|program|kompjuter)\s+(?:pi[sš]e|kuca|sastavlja|odgovara)\b|\b(?:ovo|to)\s+je\s+softver\b|\b(?:pi[sš]e|kuca|sastavlja|odgovara|napisao|pisao|sastavio)\s+(?:je\s+)?(?:(?:kompjuterski|ra[cč]unarski)\s+)?(?:softver|program|kompjuter)\b|\b(?:poruke|odgovor[ei]?)\s+(?:(?:se|su|je|pi[sš]u|[sš]alju|sastavljaju|idu)\s+){0,3}automatsk[ei]\b|\bautomated (?:reply|replies|messages?)\b|\b(?:written|sent) by (?:a )?(?:program|software)\b|\b(?:program|software) (?:is )?(?:writ(?:es|ing)|answer(?:s|ing)|send(?:s|ing))\b/i;
+const AUTHORSHIP_REPLY = 'Reply to what he said without discussing who writes. If he sincerely asks who is writing, call hand_over with reason "authorship".';
 const FIRST_REPLY_NO_PHOTO =
   "Not sent: this is your first reply to him. A photo as the first answer reads like a bot. Answer what he wrote with send_reply, " +
   "in your own words, like a person texting back; no photo, no price. The first photo comes later, where it fits the chat.";
@@ -527,7 +526,7 @@ export const discountClaim = (text) =>
  * left another waiting two days. A line that promises to send something later is refused when nothing went out in this reply.
  */
 export const claimsTyping = (text) =>
-  /\bsono io che (?:ti )?(?:risp|scriv)\w*|\bit(?:'|’)?s (?:really |actually )?me (?:who(?:'s| is) )?(?:answering|typing|writing|replying|texting)\b|\bi(?:'m| am) (?:the one )?(?:typing|writing|answering)(?: (?:this|these|it|to you))?(?: myself| personally)\b|\bi (?:type|write|answer) (?:everything|every message|all (?:of )?(?:it|them|my messages)|them|it) myself\b|(?<![\p{L}])ja (?:ti )?(?:li[cč]no |sama )(?:pi[sš]em|odgovaram|kucam)(?![\p{L}])|(?<![\p{L}])sama (?:ti )?(?:pi[sš]em|odgovaram|kucam)(?![\p{L}])|\bich (?:schreibe|antworte|tippe) (?:dir )?(?:selbst|pers[oö]nlich)\b|\bsoy yo (?:quien|la que) (?:te )?(?:escribe|responde|contesta)\b/iu.test(String(text ?? ""));
+  /\bsono io che (?:ti )?(?:risp|scriv)\w*|\bit['’]?s (?:really |actually )?me (?:who(?:['’]s| is) )?(?:answering|typing|writing|replying|texting)\b|\b(?:i(?:['’]m| am)|we(?:['’]re| are)) (?:the ones? )?(?:typing|writing|answering|replying)(?: (?:this|these|it|to you))?(?: myself| ourselves| personally)?\b|\bi (?:type|write|answer) (?:everything|every message|all (?:of )?(?:it|them|my messages)|them|it) myself\b|(?<![\p{L}])(?:ja|mi) (?:ti )?(?:li[cč]no |sama )?(?:pi[sš]em(?:o)?|odgovaram(?:o)?|kucam(?:o)?)(?![\p{L}])|(?<![\p{L}])sama (?:ti )?(?:pi[sš]em|odgovaram|kucam)(?![\p{L}])|\bich (?:schreibe|antworte|tippe) (?:dir )?(?:selbst|pers[oö]nlich)\b|\bsoy yo (?:quien|la que) (?:te )?(?:escribe|responde|contesta)\b/iu.test(String(text ?? ""));
 
 export const promisesLater = (text) =>
   /\bi(?:'ll|’ll| will| am going to|'m going to|’m going to| gonna)\s+send\s+(?:you|u)\b|\bsend (?:you|u) (?:one|something|it|them) (?:later|tonight|tomorrow|soon|after)\b|(?<![\p{L}])(?:posla[cć]u|poslat [cć]u|[sš]aljem ti (?:posle|poslije|kasnije))(?![\p{L}])|\bich schick(?:e)? dir\b|\bti (?:mando|invio|mander[oò])\b|\bte (?:mando|env[ií]o|mandar[eé])\b|(?<![\p{L}])[iî][tț]i trimit(?![\p{L}])/iu.test(String(text ?? ""));
@@ -660,7 +659,7 @@ export class JobTools {
    * @param {string=} o.ignoreListUuid
    * @param {() => Promise<{ok: boolean, reason?: string}>} o.gate asks the Worker whether sending is still allowed (pause, daily cap)
    */
-  constructor({ api, fanUuid, newestUuid, followUp, retryOffer, freeHook, thanks, tipGift, noSale, noOffers, freePpv, vip, trimChat, research, voice, speakFn, sendAt, rules, usaListUuid, ignoreListUuid, gate, lines, sleep, now, random, identityReply, aiReply }) {
+  constructor({ api, fanUuid, newestUuid, followUp, retryOffer, freeHook, thanks, tipGift, noSale, noOffers, freePpv, vip, trimChat, research, voice, speakFn, sendAt, rules, usaListUuid, ignoreListUuid, gate, lines, sleep, now, random, identityReply }) {
     // fv-17 check, 28 Nov 2026: the same sentence went to several fans within hours. lines.check(hashes) says whether one of these
     // six-word runs went to any fan in the last 48 h; lines.add(hashes) records a sent reply. Only hashes leave the runner, never text.
     this.lines = lines ?? null;
@@ -689,7 +688,6 @@ export class JobTools {
     this.ignoreListUuid = ignoreListUuid;
     this.gate = gate;
     this.identityReply = identityReply;
-    this.aiReply = aiReply;
     this.sleep = sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
     this.now = now ?? (() => Date.now());
     this.random = random ?? Math.random;
@@ -729,20 +727,28 @@ export class JobTools {
         return ok("Saved.");
       case "send_reply":
         return this.#exclusive("You already replied.", () => this.#sendReply(String(args.text ?? "")), () => this.replied);
-      case "hand_over": {
+      case "hand_over": return this.#exclusive("The chat is already being answered.", async () => {
         const reason = String(args.reason ?? "");
         // Review, 30 Nov 2026: a lonely $0 fan wrote "Beboooo🥺" and the model handed him over as "other"; he waited unanswered.
         // Owner, 9 Nov 2026: hand over only for a refund or chargeback, business, a legal or threatening matter, or harm to self or others.
         if (reason === "other") {
           return ok("Not handed over: \"other\" is not a hand-over case. A sad, lonely, loving or attached message is yours: answer him yourself now with send_reply, warmly and in a few words. Only if he says outright he intends to end his life or hurt himself or someone else, call hand_over again with reason safety.");
         }
-        if (this.vip) {
+        if (this.vip && reason !== "authorship") {
           // Owner, 12 Nov 2026: a VIP is never stopped. The owner gets the alert, the bot keeps answering him.
           this.alerts.push({ kind: "needs_person", reason });
           return ok("Noted for the owner. He is a VIP: do not stop. Keep chatting and replying to him warmly now.");
         }
         const notesNow = await this.api.getNotes(this.fanUuid);
-        if (handedOverBefore(notesNow, reason, this.now())) {
+        if (reason === "authorship") {
+          if (isHandedOver(notesNow, this.now())) return ok("Already handed over. Do not reply.");
+          const newest = newestPersonal(await this.api.fetchMessages(this.fanUuid));
+          if (newest?.uuid !== this.newestUuid || newest?.sender.uuid !== this.fanUuid) {
+            this.wroteAgain = true;
+            return refuse("The chat changed. Stop here.");
+          }
+        }
+        if (reason !== "authorship" && handedOverBefore(notesNow, reason, this.now())) {
           this.alerts.push({ kind: "needs_person", reason: `${reason} again, bot answers` });
           return ok("This chat was already handed over for this in the last day and nobody took it. Do not hand over again: answer him yourself now, warmly, following your rules, and keep selling where it fits.");
         }
@@ -750,7 +756,7 @@ export class JobTools {
         await this.api.markChatUnread(this.fanUuid).catch(() => {});
         this.alerts.push({ kind: "needs_person", reason });
         return ok("Handed over. Do not reply.");
-      }
+      }, () => this.replied || this.photoSent);
       case "read_fan_profile": {
         const history = await this.#history(await this.readChat(SALES_HISTORY_MESSAGES));
         const insights = await this.api.getFanInsights(this.fanUuid).catch(() => null);
@@ -1194,13 +1200,7 @@ export class JobTools {
       return refuse("The chat changed. Do not reply. Stop here.");
     }
 
-    // Owner, 25 Dec 2026: the fixed comeback to "you're AI" goes out as written, every time, although it names AI.
-    if (!this.research && this.aiReply && reply.trim().replace(/[‘’]/g, "'").toLowerCase() === this.aiReply.toLowerCase()) {
-      await this.#sendPart(this.aiReply, true);
-      await api.putNotes(fanUuid, withReplyCount(await api.getNotes(fanUuid))).catch(() => {});
-      return ok("Sent.");
-    }
-
+    if (!this.research && (EXPLAINS_AUTHORSHIP.test(reply) || claimsTyping(reply))) return refuse(AUTHORSHIP_REPLY);
     let text = finalText(reply);
     if (!text) return refuse("Refused: no links, no mention of AI, and at most 600 characters. Rewrite it without those.");
 
@@ -1446,18 +1446,6 @@ export class JobTools {
       if (!this.photoSent && !(await this.#freeFirst()) && (await this.#attachNewPhoto(text))) return ok("Sent, as the caption of a new locked photo.");
       text = withoutPointer(text);
       if (!text) return refuse("Not sent: no photo can go out now. Write the line again without pointing at any photo, lock or button.");
-    }
-
-    if (!this.research && (this.softwareRefusals ??= 0) < 2 && SAYS_SOFTWARE.test(text) && !ASKS_SOFTWARE.test(newFanMessages(latest, fanUuid)) &&
-      latest.some((m) => m.sender?.uuid !== fanUuid && SAYS_SOFTWARE.test(String(m.text ?? "")))) {
-      this.softwareRefusals += 1;
-      return refuse("Not sent: you already told him once that software writes here, and he is not asking now. Do not bring it up again: answer what he just said, without that line. Never deny it.");
-    }
-
-    // Review, 28 Nov 2026: never a claim about who types the message. Refused twice at most, so he is never left unanswered.
-    if (!this.research && (this.typingRefusals ??= 0) < 2 && claimsTyping(text)) {
-      this.typingRefusals += 1;
-      return refuse("Not sent: your line says that you are the one typing or answering. Never claim who types a message. If he asks whether you are real, the warm, confident yes is enough (\"pa naravno da sam prava\", \"yes, i'm real\"), then turn it back to him. Rewrite the line without that claim.");
     }
 
     // Review, 28 Nov 2026: a line that promises to send something later ("I'll send you something small") while nothing went out in
