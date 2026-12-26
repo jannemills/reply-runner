@@ -87,9 +87,13 @@ export const saysCannotPay = (fanText) => CANNOT_PAY.test(flat(fanText));
 // complaint are not it, and CANNOT_PAY above is far too broad for this.
 const CANNOT_BUY = /\b((can ?not|can'?t|cant|(am |i'?m )?(not able|unable) to) (really )?(buy|pay|afford|purchase)|(have|got) no money|no money to|(don'?t|do not|dont) have (any |the )?money|i('?m| am|m) (totally |completely )?broke|nemam (nikakve )?(para|pare|novca|kinte)|ne mogu (da )?(platim|kupim|priustim))\b/;
 const NOT_THAT = /\b(card|declin\w*|bank|wallet|payment|error|work\w*|how|more than|that much|so much|right now|yet|today|until|till|but|kartic\w*|banka)\b|\bbuy (you|u)\b/;
+// Owner, 27 Dec 2026 (three warm fans were ignored within 2 minutes of their first lock): "I can't afford it right now" is a remark
+// on the one photo she just sent, or on this moment, not "I have no money". "This one shouldn't be ignored immediately - we could
+// retry again later with smaller offer." So a line about one offer ("afford it", "buy that one") or about now is never the stop.
+const ONE_OFFER = /\b(buy|pay for|afford|purchase|money for) (it|that|this|these|those|them)\b(?! (stuff|kind|sort|type|things?|shit|crap))|\b(atm|at the moment|for now|currently|this (week|month)|pay ?day|pay ?check|tonight|now|trenutno|sada|to sad|ovo|to)\b$|\b(atm|at the moment|for now|currently|this (week|month)|pay ?day|pay ?check|tonight|trenutno)\b/;
 export const saysCannotBuy = (fanText) => String(fanText ?? "").split("\n").some((line) => {
-  const t = flat(line);
-  return CANNOT_BUY.test(t) && !NOT_THAT.test(t);
+  const t = flat(line).replace(/[^\p{L}\p{N}' ]+/gu, " ").replace(/ +/g, " ").trim();
+  return CANNOT_BUY.test(t) && !NOT_THAT.test(flat(line)) && !ONE_OFFER.test(t);
 });
 
 // Owner, 27 Dec 2026 ("a fan who said he will never enter a card got 10 more locks": "we immediately move him to ignore and never
