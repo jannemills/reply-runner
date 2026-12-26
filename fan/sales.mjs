@@ -73,7 +73,7 @@ const SENDS_AWAY = /\b(idi (na )?spava(j|nje|ti)|lezi da spavas|odi spavaj|spava
 export const sendsHimAway = (line) => SENDS_AWAY.test(flat(line));
 
 // 12 h review, 5 Dec 2026: "I'll let you go, beautiful... take care... sending you a big kiss" was not read as a goodbye and got a $3 lock.
-const GOODBYE = /\b(laku noc|odoh|idem (sad|da|na|spavat)|spavam|spava mi se|bye|good ?night|gn|going to (bed|sleep)|gotta go|have to go|(i'?ll|i will|let me) let you go|take care|talk (to you )?(later|soon|tomorrow)|see you (later|soon|tomorrow)|ttyl|(sending|send) you (a )?(big )?kiss|have a (good|nice|great|lovely) (day|night|evening|weekend)|noapte buna|gute nacht|buona ?notte|vado a|buenas noches|me voy|na posao|radim sad|cujemo se|vidimo se|cuvaj se|čuvaj se)\b/;
+const GOODBYE = /\b(laku noc|odoh|nighty? night|night night|g'?night|nite|sweet dreams|sleep (well|tight)|(off|heading|headed|going|gonna go) to (bed|sleep)|time (for|to) (bed|sleep)|(i'?m|im|am) (going to sleep|gonna sleep)|bedtime|good ?bye|goodnite|gnite|gnight|cya|until tomorrow|bis morgen|schlaf gut|dulces suenos|hasta manana|lepo spavaj|lepo sanjaj|idem (sad|da|na|spavat)|spavam|spava mi se|bye|good ?night|gn|going to (bed|sleep)|gotta go|have to go|(i'?ll|i will|let me) let you go|take care|talk (to you )?(later|soon|tomorrow)|see you (later|soon|tomorrow)|ttyl|(sending|send) you (a )?(big )?kiss|have a (good|nice|great|lovely) (day|night|evening|weekend)|noapte buna|gute nacht|buona ?notte|vado a|buenas noches|me voy|na posao|radim sad|cujemo se|vidimo se|cuvaj se|čuvaj se)\b/;
 export const saysGoodbye = (fanText) => GOODBYE.test(flat(fanText));
 
 const RAISES_PAYING = /\b(uplati\w*|uplacu\w*|platic\w*|platio bih|da platim|pretplat\w*|koliko (kosta|ce me|para|da platim)|cijena|cena|how much (is|for|do|does|would)|what('?s| is) the price|i('?ll| will) pay|can i pay|want to pay|if i (pay|subscribe)|tip you|send you (a )?(tip|money)|was kostet|ich (be)?zahle|quanto costa|quanto vuoi|cat costa|cuanto (cuesta|vale))\b/;
@@ -91,6 +91,33 @@ export const saysCannotBuy = (fanText) => String(fanText ?? "").split("\n").some
   const t = flat(line);
   return CANNOT_BUY.test(t) && !NOT_THAT.test(t);
 });
+
+// Owner, 27 Dec 2026 ("a fan who said he will never enter a card got 10 more locks": "we immediately move him to ignore and never
+// reply"; "if he says he won't buy and it's a newcomer we immediately put him to ignore"). A never-paid fan who says plainly that he
+// will not pay, buy, unlock or ever add a card. Narrow on purpose: a price remark ("won't pay $20", "that much"), a condition
+// ("unless", "if", "before", "until"), "not now" and a question are haggling or timing, not a refusal.
+const WONT_PAY = new RegExp(
+  "\\b(" +
+    "(i )?(will |would |'ll |am |'m |m )?(never|not|not going to|not gonna|not ever) (going to |gonna |ever )?(enter|add|put|give|use|link|register|share|type)(ing)? (in )?(a|an|my|any|the)? ?(credit |debit |bank )?card" +
+    "|(i )?(won'?t|will not|wont|refuse to|am not going to|'m not going to|m not going to|am not gonna|'m not gonna|m not gonna|will never|would never|'ll never) (ever )?(pay|buy|unlock|open|purchase|spend|subscribe)(?! up)" +
+    "|i never (ever )?(pay|buy|unlock|purchase|spend)" +
+    "|(i )?(don'?t|do not|dont) (pay|buy|unlock|open|purchase|spend) (for |on )?(things|stuff|content|photos?|pics?|pictures|anything|locked|ppv|this|these|those|that|it)" +
+    "|not (paying|buying|unlocking|opening|spending)|never (paying|buying|unlocking)" +
+    "|(i )?(have|got|ve got) no (credit |debit |bank )?card|(i )?(don'?t|do not|dont) (have|own|use) (a|any) (credit |debit |bank )?card" +
+    "|necu (nikad |nista )?(da )?(plat|plac|kup|otkljuc|unos)\\w*|ne (placam|kupujem|otkljucavam)|nikad (necu|ne) (da )?(plat|plac|kup)\\w*|nemam karticu" +
+    "|ich (zahle|bezahle|kaufe) (nicht|nichts|nie)|no (voy a|pienso) (pagar|comprar)|non (pago|compro)" +
+  ")\\b",
+);
+const NOT_A_REFUSAL = /[$€£\d?]|\b(more than|that much|so much|this much|too much|right now|for now|yet|today|tonight|until|till|unless|if|before|without|first|but|maybe|again|declin\w*|error|work\w*|how)\b/;
+export const saysWontPay = (fanText) => String(fanText ?? "").split("\n").some((line) => {
+  const t = flat(line);
+  return WONT_PAY.test(t) && !NOT_A_REFUSAL.test(t);
+});
+
+// Owner, 27 Dec 2026 (a lock went out as the reply to a photo of a fan's late sister): he is telling her about a death, a loss or
+// someone gravely ill. Then nothing priced goes out, whatever else the reply says.
+const LOSS = /\b(passed away|pass(ed)? on\b|died|dying|death|funeral|graveyard|graveside|(his|her|the|their) grave|cemetery|rest in peace|late (wife|husband|sister|brother|mother|mom|mum|father|dad|son|daughter|friend|grand\w+|girlfriend|partner)|lost my (wife|husband|sister|brother|mother|mom|mum|father|dad|son|daughter|friend|grand\w+|girlfriend|partner|dog|cat|job)|(she|he) is gone|in (the )?hospital|cancer|chemo|terminal|widow(er)?|mourning|grieving|umr(o|la|li)|preminu\w*|sahran\w*|pokojn\w*|groblj\w*|u bolnici|rak\w* (pluca|dojke)|gestorben|verstorben|beerdigung|krebs|fallecio|murio|funeral|entierro|morto|morta|decedat)\b/;
+export const saysLoss = (fanText) => LOSS.test(flat(fanText));
 
 const isAiRefurbished = (m) => /ai image/i.test(m.name ?? "");
 
@@ -482,11 +509,12 @@ function spentRefusal(insights, h) {
  * Owner, 6 Nov 2026: the replier may stop answering a fan it judges will never buy, but only after it really tried.
  * Why he may not be dropped yet, or null when he may. Hard limits only; whether he is a lost cause is the model's call.
  */
-export function notBuyingRefusal(insights, h, now, rules, { vip, noSale, followUp = false, payTrouble = false, toldToStop = false, cannotPay = false } = {}) {
+export function notBuyingRefusal(insights, h, now, rules, { vip, noSale, followUp = false, payTrouble = false, toldToStop = false, cannotPay = false, wontBuy = false } = {}) {
   if (vip) return "He is a VIP: never stop answering him.";
   // Owner, 10 Dec 2026: a never-paid fan who told her to stop goes to "ignore" at once; only money he has spent protects him.
   // Owner, 25 Dec 2026: the same for a never-paid fan who says he cannot pay.
-  if (toldToStop || cannotPay) return !insights ? "Could not read what he has spent. Keep answering." : spentRefusal(insights, h);
+  // Owner, 27 Dec 2026: the same for a never-paid fan who says plainly that he will not buy.
+  if (toldToStop || cannotPay || wontBuy) return !insights ? "Could not read what he has spent. Keep answering." : spentRefusal(insights, h);
   if (noSale) return "He may not be sold to right now, so you cannot judge whether he would buy. Keep answering.";
   // Review, 28 Nov 2026: fans were dropped right after "I'll send you something small", after saying their card fails, hours after
   // subscribing again, and after five offers that all came on one day.

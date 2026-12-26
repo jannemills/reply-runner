@@ -7,7 +7,7 @@ import { answeredSince, cameBackAt, freePhotoSince, herLastTypedAt, formatChat, 
 import { classifyPhoto, fanPhotoMessages } from "./fan/vision.mjs";
 import { startToolServer } from "./fan/mcp.mjs";
 import { JobTools, RESEARCH_TOOLS, toolsFor, conversationHot, oldChat, pacedTime } from "./fan/tools.mjs";
-import { postBuyRetry, saysCannotBuy } from "./fan/sales.mjs";
+import { postBuyRetry, saysCannotBuy, saysWontPay } from "./fan/sales.mjs";
 import { thanksText, THANKS_RE } from "./fan/thanks.mjs";
 
 const { JOB_ID, WORKER_URL, JOB_SECRET } = process.env;
@@ -341,6 +341,10 @@ if (jobRes.status === 404) {
       // protected by the tool itself).
       if (plain && !job.tip && saysCannotBuy(newFanMessages(messages, fanUuid)) && (await safeP))
         await tools.call("stop_non_buyer", { reason: "says he cannot pay", cannot_pay: true });
+      // Owner, 27 Dec 2026 (a fan who said he will never enter a card got 10 more locks): a never-paid fan who says plainly that he
+      // will not pay, buy, unlock or add a card is ignored at once too, without a reply.
+      else if (plain && !job.tip && saysWontPay(newFanMessages(messages, fanUuid)) && (await safeP))
+        await tools.call("stop_non_buyer", { reason: "says he will not pay", wont_buy: true });
       if (!tools.notBuying) await runAgent(args);
       // 28 Nov 2026: a new subscriber's "Hi" ran on Haiku, which ended without sending anything; another run had every send refused
       // and ended too. Both fans waited for the sweep. A run that sent nothing for what he wrote is run once more at once: on another
