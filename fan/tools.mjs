@@ -591,7 +591,14 @@ export const HOT =
 export const isHot = (text) => HOT.test(String(text ?? ""));
 // Owner, 17 Dec 2026: a fan who has been with her over 2 days is answered at a random 0-5 minutes, unless the conversation is hot.
 // Hot = in the last hour his lines carry heat, ask to see her, bring up paying, or say yes to her tease.
-export const PACE_MAX_MS = 5 * 60_000;
+// Owner, 26 Dec 2026: 1-3 minutes after he wrote (was 0-5): instant replies in a long, calm chat made a fan ask how she types so fast.
+export const PACE_MIN_MS = 60_000;
+export const PACE_MAX_MS = 3 * 60_000;
+/** When the paced reply goes out: 1-3 minutes after his newest message, never in the past. */
+export const pacedTime = (newestFirst, fanUuid, now = Date.now(), random = Math.random) => {
+  const wroteAt = Date.parse(newestFirst.find((m) => m.sender?.uuid === fanUuid)?.sentAt ?? "") || now;
+  return Math.max(now, Math.min(wroteAt, now) + PACE_MIN_MS + random() * (PACE_MAX_MS - PACE_MIN_MS));
+};
 export const OLD_FAN_MS = 48 * 3600_000;
 const HOT_LOOKBACK_MS = 60 * 60_000;
 export const conversationHot = (newestFirst, fanUuid, now = Date.now()) => {

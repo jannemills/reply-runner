@@ -6,7 +6,7 @@ import { FALLBACK, runAgent, runFilter } from "./fan/claude.mjs";
 import { answeredSince, cameBackAt, freePhotoSince, herLastTypedAt, formatChat, isHandedOver, justJoined, lowSignalKind, needsReply, newCreatorMessages, newFanMessages, newestPersonal, reactedTo, researchNeedsReply, splitNotes, stillNewest, unansweredRuns, quietStarter, isIcebreaker, isEarlyChat, FAST_MODEL, styleRut, followerOnly } from "./fan/chat.mjs";
 import { classifyPhoto, fanPhotoMessages } from "./fan/vision.mjs";
 import { startToolServer } from "./fan/mcp.mjs";
-import { JobTools, RESEARCH_TOOLS, toolsFor, conversationHot, oldChat, PACE_MAX_MS } from "./fan/tools.mjs";
+import { JobTools, RESEARCH_TOOLS, toolsFor, conversationHot, oldChat, pacedTime } from "./fan/tools.mjs";
 import { postBuyRetry, saysCannotBuy } from "./fan/sales.mjs";
 import { thanksText, THANKS_RE } from "./fan/thanks.mjs";
 
@@ -126,10 +126,10 @@ if (jobRes.status === 404) {
     const herWindow = justJoined(messages) ? OWNER_ACTIVE_NEW_FAN_MS : OWNER_ACTIVE_MS;
     if (herAt && Date.now() - herAt < herWindow) return void (await post("", { done: true, skipped: "owner_active", retryAt: herAt + herWindow }));
     const wrote = needsReply(messages, fanUuid);
-    // Owner, 17 Dec 2026: a fan older than 2 days whose conversation is not hot is answered at a random 0-5 minutes. The Worker
+    // Owner, 17 Dec 2026: a fan older than 2 days whose conversation is not hot is answered at a random 1-3 minutes (26 Dec 2026; was 0-5). The Worker
     // marks the jobs this may apply to (mayPace); the job ends here and the Worker starts it again at that time (no model run now).
     if (job.mayPace && wrote && !job.tip && oldChat(messages) && !conversationHot(messages, fanUuid)) {
-      const retryAt = job.pacedUntil && job.pacedUntil > Date.now() ? job.pacedUntil : Date.now() + Math.random() * PACE_MAX_MS;
+      const retryAt = job.pacedUntil && job.pacedUntil > Date.now() ? job.pacedUntil : pacedTime(messages, fanUuid);
       console.log(`paced: reply at +${Math.round((retryAt - Date.now()) / 1000)} s`);
       return void (await post("", { done: true, skipped: "paced", retryAt }));
     }
