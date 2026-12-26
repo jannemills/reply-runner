@@ -3,7 +3,7 @@
 // Never print the job, the chat or Claude's output: this log is public.
 import { createApi } from "./fan/api.mjs";
 import { FALLBACK, runAgent, runFilter } from "./fan/claude.mjs";
-import { answeredSince, cameBackAt, freePhotoSince, herLastTypedAt, formatChat, isHandedOver, justJoined, lowSignalKind, needsReply, newCreatorMessages, newFanMessages, newestPersonal, reactedTo, researchNeedsReply, splitNotes, stillNewest, unansweredRuns, quietStarter, isIcebreaker, isEarlyChat, FAST_MODEL, styleRut, followerOnly } from "./fan/chat.mjs";
+import { answeredSince, cameBackAt, freePhotoSince, herLastTypedAt, formatChat, isHandedOver, ownerHoldAt, withoutOwnerHold, justJoined, lowSignalKind, needsReply, newCreatorMessages, newFanMessages, newestPersonal, reactedTo, researchNeedsReply, splitNotes, stillNewest, unansweredRuns, quietStarter, isIcebreaker, isEarlyChat, FAST_MODEL, styleRut, followerOnly } from "./fan/chat.mjs";
 import { classifyPhoto, fanPhotoMessages } from "./fan/vision.mjs";
 import { startToolServer } from "./fan/mcp.mjs";
 import { JobTools, RESEARCH_TOOLS, toolsFor, conversationHot, oldChat, pacedTime } from "./fan/tools.mjs";
@@ -109,12 +109,20 @@ if (jobRes.status === 404) {
   async function reply() {
     // Owner, 4 Nov 2026: a creator account is never answered as a fan. Owner, 19 Dec 2026: unless that account has bought from her (job.buyer).
     // 9 Dec 2026 (reply in 0-30 s): his chat row, notes and messages are read at the same time, not one after another.
-    const notes0P = api.getNotes(fanUuid);
+    let notes0P = api.getNotes(fanUuid);
     const messagesP = api.fetchMessages(fanUuid);
     notes0P.catch(() => {});
     messagesP.catch(() => {});
     // Owner, 22 Dec 2026: a creator account that subscribes to her is a newcomer and is answered too.
     if (!job.research && !job.buyer && (await api.isCreator(fanUuid).catch(() => false)) && !(await api.isSubscriber(fanUuid).catch(() => false))) return void (await post("", { done: true, skipped: "creator", creator: true }));
+    // Owner, 27 Dec 2026: a chat stopped because the bot's answer about who is replying was not sent stays hers until she has
+    // typed to him herself after the stop; then the line is removed and the bot answers again.
+    const heldAt = job.research ? 0 : ownerHoldAt(await notes0P);
+    if (heldAt && herLastTypedAt(await messagesP, fanUuid) > heldAt) {
+      const freed = withoutOwnerHold(await notes0P);
+      await api.putNotes(fanUuid, freed);
+      notes0P = Promise.resolve(freed);
+    }
     if (isHandedOver(await notes0P)) return void (await post("", { done: true, skipped: "handed_over" }));
 
     let messages = await messagesP;
@@ -295,6 +303,7 @@ if (jobRes.status === 404) {
       rules: job.rules,
       usaListUuid: job.usaListUuid,
       ignoreListUuid: job.ignoreListUuid,
+      realnaListUuid: job.realnaListUuid,
       gate: async () => {
         try {
           const res = await post("/may-send", {});

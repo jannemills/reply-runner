@@ -21,6 +21,7 @@ import { replacementDue, withReplacement, ignoreLiftDue,
   usedMomentSets,
   withReplyCount,
   withStopLine,
+  withOwnerHold,
   withUsedMomentSet,
   withPaymentTrouble,
   herReplies,
@@ -419,6 +420,39 @@ const EXPLAINS_AUTHORSHIP =
 const MENTIONS_AUTOMATED_REPLY =
   /\bautomat(?:ed|ic) (?:reply|replies|answers?|messages?)\b|\b(?:reply|replies|answers?|messages?) (?:is|are|was|were) automat(?:ed|ic)\b|\b(?:sent|written|generated) automatically\b|\bautomatically (?:sent|written|generated)\b|\bautomatsk[ei] (?:poruk[ae]|odgovor[ei]?)\b|\b(?:poruke|odgovor[ei]?)\s+(?:(?:se|su|je|pi[sš]u|[sš]alju|sastavljaju|idu)\s+){0,3}automatsk[ei]\b/i;
 const DENIES_AUTOMATION = /\b(?:not (?:a |an )?(?:bot|robot|automated)|no bots? here|(?:nisam|nema|nije) (?:bot|robot|automatski))\b/i;
+// Owner, 27 Dec 2026 (24 h review: four chats ended on such lines, three with buyers): a draft that starts explaining who writes
+// the messages, or says something else that costs the sale, is not rewritten and not sent. The chat stops for that fan, he goes
+// to the list "realna" and the owner answers him herself. The lines below are the ones that went out on 25-26 Dec.
+const COSTLY_IDENTITY = [
+  EXPLAINS_AUTHORSHIP,
+  MENTIONS_AUTOMATED_REPLY,
+  // "o tome ko piše odgovore ovdje ne mogu pričati", "who writes the replies"
+  /(?<![\p{L}])ko\s+(?:ti\s+)?(?:pi[sš]e|kuca|odgovara|[sš]alje)\s+(?:ove\s+|te\s+|ti\s+)?(?:odgovore|poruke|ovd?je|ovo)(?![\p{L}])/iu,
+  /\bwho(?:['’]s| is)? (?:writ(?:es|ing)|typ(?:es|ing)|answer(?:s|ing)|repl(?:ies|ying)|send(?:s|ing)) (?:the |these |this |your |my )?(?:repl(?:y|ies)|messages?|answers?|here|this|to you)\b/i,
+  // "ne mogu ti obećat da će ti ona lično pisati", "ne mogu da ti kažem da ih ona lično piše", "can't promise she types every message"
+  /(?<![\p{L}])ne mogu\s+(?:da\s+)?(?:ti\s+)?(?:da\s+)?(?:obe[cć]a(?:m|ti|t)|garant\p{L}+|tvrdi(?:m|ti|t)|ka[zž]em|re[cć]i?|potvrdi(?:m|ti|t))(?![\p{L}])[^.!?\n]{0,60}(?:li[cč]no|pi[sš]\p{L}*|kuca\p{L}*|odgovara\p{L}*)/iu,
+  /\b(?:can['’]?t|cannot|can not|won['’]?t) (?:promise|guarantee|say|tell you|confirm)\b[^.!?\n]{0,60}\b(?:personally|herself|typ\w+|writ\w+|answer\w+|repl\w+)/i,
+  // "ne kucam ih ja", "nisam ja ta koja piše", "ove poruke nisu moje misli", "i'm not the one typing them"
+  /(?<![\p{L}])ne (?:kucam|pi[sš]em|odgovaram)\s+(?:(?:ih|ti|ovo|to|ove poruke)\s+)?(?:ja|li[cč]no|sama)(?![\p{L}])/iu,
+  /(?<![\p{L}])nisam ja (?:ta\s+)?(?:koja|[sš]to)\s+(?:ti\s+)?(?:pi[sš]e|kuca|odgovara)/iu,
+  /(?<![\p{L}])poruke\s+nisu\s+moje(?![\p{L}])/iu,
+  /\bnot the one (?:who(?:['’]s| is) )?(?:typing|writing|answering|replying|texting)\b|\bi(?:['’]m| am) not (?:typing|writing|answering) (?:this|these|them|it)\b/i,
+  // the replies called automatic, with the word a few words away ("the messages you get here are automated")
+  /\b(?:messages?|repl(?:y|ies)|answers?|texts?)\b[^.!?\n]{0,40}\bautomat(?:ed|ic|ically)\b|\bautomat(?:ed|ic|ically)\b[^.!?\n]{0,40}\b(?:messages?|repl(?:y|ies)|answers?)\b/i,
+  /(?<![\p{L}])(?:poruk\p{L}+|odgovor\p{L}*)[^.!?\n]{0,40}(?<![\p{L}])automatsk\p{L}+|(?<![\p{L}])automatsk\p{L}+[^.!?\n]{0,40}(?<![\p{L}])(?:poruk\p{L}+|odgovor\p{L}*)/iu,
+  // Andrea in the third person in her own chat: "Andrea je stvarna osoba", "ona lično", "baš nju". Not "Andrein profil, moj":
+  // with "moj" that line is hers, and it is the answer that kept a doubting fan chatting.
+  /(?<![\p{L}])andre(?:a|ja)\s+(?:je|jeste)\s+stvarn\p{L}+|\bandrea (?:is a real|herself)\b/iu,
+  /(?<![\p{L}])(?:ona|nju|njoj)\s+(?:ba[sš]\s+)?li[cč]no(?![\p{L}])|(?<![\p{L}])li[cč]no\s+(?:ona|nju)(?![\p{L}])|(?<![\p{L}])ba[sš]\s+nju(?![\p{L}])/iu,
+  // "ne želim da trošiš pare računajući na to", "don't spend your money"
+  /(?<![\p{L}])(?:ne [zž]elim da|nemoj(?:\s+da)?|ne treba da)\s+(?:tro[sš]i\p{L}*|potro[sš]i\p{L}*|baca\p{L}*)\s+(?:pare|novac|novce|lovu)(?![\p{L}])/iu,
+  /\b(?:don['’]?t|do not|wouldn['’]?t)(?: want you to)? (?:spend|waste)(?:ing)? (?:your |any |more )?money\b/i,
+  // "ako se osjećaš prevareno, javi se na help.fanvue.com"
+  /(?<![\p{L}])os(?:j)?e[cć]a[sš]\s+(?:se\s+)?prevaren\p{L}*|\b(?:feel|felt|feeling) (?:cheated|scammed|tricked|deceived)\b|help\.fanvue\.com/iu,
+];
+/** A draft she must not send: it explains who writes the replies or talks him out of the chat. */
+export const costlyIdentityLine = (text) => COSTLY_IDENTITY.some((re) => re.test(String(text ?? "")));
+const OWNER_TAKES_OVER = "Not sent. This chat is with the owner now: she answers him herself. Do not reply, do not send anything else. Stop here.";
 const AUTHORSHIP_REPLY = 'Use send_reply in his language. Match a joke with fresh banter. If he sincerely asks who is replying, whether the replies are AI, or asks again, reassure him that this is Andrea’s real profile in fresh words and pick up his topic. Set topic "authorship".';
 const FIRST_REPLY_NO_PHOTO =
   "Not sent: this is your first reply to him. A photo as the first answer reads like a bot. Answer what he wrote with send_reply, " +
@@ -667,7 +701,7 @@ export class JobTools {
    * @param {string=} o.ignoreListUuid
    * @param {() => Promise<{ok: boolean, reason?: string}>} o.gate asks the Worker whether sending is still allowed (pause, daily cap)
    */
-  constructor({ api, fanUuid, newestUuid, followUp, retryOffer, freeHook, thanks, tipGift, noSale, noOffers, freePpv, vip, trimChat, research, voice, speakFn, sendAt, rules, usaListUuid, ignoreListUuid, gate, lines, sleep, now, random, identityReply }) {
+  constructor({ api, fanUuid, newestUuid, followUp, retryOffer, freeHook, thanks, tipGift, noSale, noOffers, freePpv, vip, trimChat, research, voice, speakFn, sendAt, rules, usaListUuid, ignoreListUuid, realnaListUuid, gate, lines, sleep, now, random, identityReply }) {
     // fv-17 check, 28 Nov 2026: the same sentence went to several fans within hours. lines.check(hashes) says whether one of these
     // six-word runs went to any fan in the last 48 h; lines.add(hashes) records a sent reply. Only hashes leave the runner, never text.
     this.lines = lines ?? null;
@@ -694,6 +728,7 @@ export class JobTools {
     this.rules = rules;
     this.usaListUuid = usaListUuid;
     this.ignoreListUuid = ignoreListUuid;
+    this.realnaListUuid = realnaListUuid;
     this.gate = gate;
     this.identityReply = identityReply;
     this.sleep = sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
@@ -737,7 +772,10 @@ export class JobTools {
         return this.#exclusive("You already replied.", () => this.#sendReply(String(args.text ?? ""), args.topic), () => this.replied);
       case "hand_over": {
         const reason = String(args.reason ?? "");
-        if (reason === "authorship") return refuse(AUTHORSHIP_REPLY);
+        if (reason === "authorship") {
+          await this.#toRealna();
+          return refuse(AUTHORSHIP_REPLY);
+        }
         // Review, 30 Nov 2026: a lonely $0 fan wrote "Beboooo🥺" and the model handed him over as "other"; he waited unanswered.
         // Owner, 9 Nov 2026: hand over only for a refund or chargeback, business, a legal or threatening matter, or harm to self or others.
         if (reason === "other") {
@@ -1186,10 +1224,32 @@ export class JobTools {
     await this.api.setTyping(this.fanUuid, false);
   }
 
+  /** Owner, 27 Dec 2026: fans who sincerely doubt who is replying go to the custom list "realna" for her review. */
+  async #toRealna() {
+    if (this.research || !this.realnaListUuid || this.listedRealna) return;
+    this.listedRealna = true;
+    await this.api.addToList(this.realnaListUuid, [this.fanUuid]).catch(() => {});
+  }
+
+  /**
+   * Owner, 27 Dec 2026: the draft would cost the sale (see COSTLY_IDENTITY). Nothing is sent, the chat stops for this fan (VIPs
+   * too) until she has written to him herself, he goes to "realna" and she is told.
+   */
+  async #ownerTakesOver() {
+    const { api, fanUuid } = this;
+    await api.putNotes(fanUuid, withOwnerHold(await api.getNotes(fanUuid), belgradeNow(this.now()), this.now()));
+    await api.markChatUnread(fanUuid).catch(() => {});
+    await this.#toRealna();
+    if (!this.ownerHeld) this.alerts.push({ kind: "needs_person", reason: "realna: answer not sent, yours" });
+    this.ownerHeld = true;
+    return refuse(OWNER_TAKES_OVER);
+  }
+
   async #sendReply(reply, topic) {
     const { api, fanUuid } = this;
     const replyQuestion = !this.research && ["profile", "banter", "authorship"].includes(topic);
     if (isHandedOver(await api.getNotes(fanUuid), this.now())) return refuse("This chat is with a person. Stop here.");
+    if (!this.research && costlyIdentityLine(reply)) return this.#ownerTakesOver();
     const gate = await this.gate();
     if (!gate.ok) return refuse(gate.reason ?? "Not allowed now. Stop here.");
 
@@ -1206,8 +1266,8 @@ export class JobTools {
       return refuse("The chat changed. Do not reply. Stop here.");
     }
 
-    if (!this.research && (EXPLAINS_AUTHORSHIP.test(reply) || MENTIONS_AUTOMATED_REPLY.test(reply) ||
-      claimsTyping(reply) || (topic === "authorship" && DENIES_AUTOMATION.test(reply)))) return refuse(AUTHORSHIP_REPLY);
+    if (!this.research && (claimsTyping(reply) || (topic === "authorship" && DENIES_AUTOMATION.test(reply)))) return refuse(AUTHORSHIP_REPLY);
+    if (!this.research && (topic === "authorship" || topic === "profile")) await this.#toRealna();
     let text = finalText(reply);
     if (!text) return refuse("Refused: no links, no mention of AI, and at most 600 characters. Rewrite it without those.");
 
@@ -1645,7 +1705,8 @@ export class JobTools {
     if (isHandedOver(await api.getNotes(fanUuid), this.now())) return refuse("This chat is with a person. Stop here.");
     const gate = await this.gate();
     if (!gate.ok) return refuse(gate.reason ?? "Not allowed now. Stop here.");
-    const text = finalText(String(args.text ?? ""));
+    if (!this.research && costlyIdentityLine(args.text)) return this.#ownerTakesOver();
+        const text = finalText(String(args.text ?? ""));
     if (!text || text.length > 200 || text.includes("\n"))
       return refuse("Refused: one short line, at most 200 characters, no links, no mention of AI.");
     if (!this.momentClaimNudged && momentClaim(text)) {
@@ -1728,7 +1789,8 @@ export class JobTools {
     if (isHandedOver(await api.getNotes(fanUuid), this.now())) return refuse("This chat is with a person. Stop here.");
     const gate = await this.gate();
     if (!gate.ok) return refuse(gate.reason ?? "Not allowed now. Stop here.");
-    const text = finalText(String(args.text ?? ""));
+    if (!this.research && costlyIdentityLine(args.text)) return this.#ownerTakesOver();
+        const text = finalText(String(args.text ?? ""));
     if (!text || text.length > 200 || text.includes("\n")) return refuse("Refused: one short line, at most 200 characters, no links, no mention of AI.");
     if (!this.momentClaimNudged && momentClaim(text)) {
       this.momentClaimNudged = true;
@@ -1804,7 +1866,8 @@ export class JobTools {
     if (isHandedOver(await api.getNotes(fanUuid), this.now())) return refuse("This chat is with a person. Stop here.");
     const gate = await this.gate();
     if (!gate.ok) return refuse(gate.reason ?? "Not allowed now. Stop here.");
-    const text = finalText(String(args.text ?? ""));
+    if (!this.research && costlyIdentityLine(args.text)) return this.#ownerTakesOver();
+        const text = finalText(String(args.text ?? ""));
     if (!text || text.length > 200 || text.includes("\n")) return refuse("Refused: one short line, at most 200 characters, no links, no mention of AI.");
     if (/\btips?\b|\$|\bfree\b|besplatn|napojnic/i.test(text)) return refuse("Not sent: the caption names a tip, money or \"free\". Give it a few warm or playful words only and call it again.");
     if (!this.momentClaimNudged && momentClaim(text)) {
@@ -1862,7 +1925,8 @@ export class JobTools {
     if (isHandedOver(await api.getNotes(fanUuid), this.now())) return refuse("This chat is with a person. Stop here.");
     const gate = await this.gate();
     if (!gate.ok) return refuse(gate.reason ?? "Not allowed now. Stop here.");
-    const text = finalText(String(args.text ?? ""));
+    if (!this.research && costlyIdentityLine(args.text)) return this.#ownerTakesOver();
+        const text = finalText(String(args.text ?? ""));
     if (!text || text.length > 200 || text.includes("\n")) return refuse("Refused: one short line, at most 200 characters, no links, no mention of AI.");
     const messages = await this.readChat(SALES_HISTORY_MESSAGES);
     if (!this.#anchorOk(messages)) {
@@ -1900,7 +1964,8 @@ export class JobTools {
     if (isHandedOver(await api.getNotes(fanUuid), this.now())) return refuse("This chat is with a person. Stop here.");
     const gate = await this.gate();
     if (!gate.ok) return refuse(gate.reason ?? "Not allowed now. Stop here.");
-    const text = finalText(String(args.text ?? ""));
+    if (!this.research && costlyIdentityLine(args.text)) return this.#ownerTakesOver();
+        const text = finalText(String(args.text ?? ""));
     if (!text || text.length > 200 || text.includes("\n")) return refuse("Refused: one short line, at most 200 characters, no links, no mention of AI.");
     if (!this.momentClaimNudged && momentClaim(text)) {
       this.momentClaimNudged = true;
@@ -1945,7 +2010,8 @@ export class JobTools {
     if (isHandedOver(await api.getNotes(fanUuid), this.now())) return refuse("This chat is with a person. Stop here.");
     const gate = await this.gate();
     if (!gate.ok) return refuse(gate.reason ?? "Not allowed now. Stop here.");
-    const text = finalText(String(args.text ?? ""));
+    if (!this.research && costlyIdentityLine(args.text)) return this.#ownerTakesOver();
+        const text = finalText(String(args.text ?? ""));
     if (!text || text.length > 200 || text.includes("\n"))
       return refuse("Refused: one short line, at most 200 characters, no links, no mention of AI.");
     if (!this.momentClaimNudged && momentClaim(text)) {
@@ -2059,7 +2125,8 @@ export class JobTools {
     if (isHandedOver(await api.getNotes(fanUuid), this.now())) return refuse("This chat is with a person. Stop here.");
     const gate = await this.gate();
     if (!gate.ok) return refuse(gate.reason ?? "Not allowed now. Stop here.");
-    const text = finalText(String(args.text ?? ""));
+    if (!this.research && costlyIdentityLine(args.text)) return this.#ownerTakesOver();
+        const text = finalText(String(args.text ?? ""));
     if (!text || text.length > 200 || text.includes("\n"))
       return refuse("Refused: one short line, at most 200 characters, no links, no mention of AI.");
     if (!this.momentClaimNudged && momentClaim(text)) {
