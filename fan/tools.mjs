@@ -410,8 +410,8 @@ const ENGAGE_FIRST =
 const GOODBYE_NO_LOCK =
   "Not sent: his last message is a goodbye or good night, and a lock is not an answer to it. Send one short warm goodbye with send_reply; no photo, no price.";
 const EXPLAINS_AUTHORSHIP =
-  /\b(?:softver|program|kompjuter)\s+(?:pi[sš]e|kuca|sastavlja|odgovara)\b|\b(?:ovo|to)\s+je\s+softver\b|\b(?:pi[sš]e|kuca|sastavlja|odgovara|napisao|pisao|sastavio)\s+(?:je\s+)?(?:(?:kompjuterski|ra[cč]unarski)\s+)?(?:softver|program|kompjuter)\b|\b(?:poruke|odgovor[ei]?)\s+(?:(?:se|su|je|pi[sš]u|[sš]alju|sastavljaju|idu)\s+){0,3}automatsk[ei]\b|\bautomated (?:reply|replies|messages?)\b|\b(?:written|sent) by (?:a )?(?:program|software)\b|\b(?:program|software) (?:is )?(?:writ(?:es|ing)|answer(?:s|ing)|send(?:s|ing))\b/i;
-const AUTHORSHIP_REPLY = "Use send_reply in his language. If he asks who is writing, confirm this is Andrea's real profile and replies come from her account on her behalf. Continue the conversation in his language.";
+  /\b(?:softver|program|kompjuter)\s+(?:pi[sš]e|kuca|sastavlja|odgovara)\b|\b(?:ovo|to)\s+je\s+softver\b|\b(?:pi[sš]e|kuca|sastavlja|odgovara|napisao|pisao|sastavio)\s+(?:je\s+)?(?:(?:kompjuterski|ra[cč]unarski)\s+)?(?:softver|program|kompjuter)\b|\b(?:poruke|odgovor[ei]?)\s+(?:(?:se|su|je|pi[sš]u|[sš]alju|sastavljaju|idu)\s+){0,3}automatsk[ei]\b|\bautomated (?:reply|replies|messages?)\b|\b(?:written|sent) by (?:a )?(?:program|software)\b|\b(?:program|software) (?:is )?(?:writ(?:es|ing)|answer(?:s|ing)|send(?:s|ing))\b|\b(?:poruke|odgovori)\b[^.!?\n]{0,28}\bu moje ime\b|\b(?:replies|messages)\b[^.!?\n]{0,45}\bon my behalf\b/i;
+const AUTHORSHIP_REPLY = "Use send_reply in his language. Match a joke with fresh banter. For sincere doubts, briefly reassure him about Andrea's identity or profile. Then return to his topic.";
 const FIRST_REPLY_NO_PHOTO =
   "Not sent: this is your first reply to him. A photo as the first answer reads like a bot. Answer what he wrote with send_reply, " +
   "in your own words, like a person texting back; no photo, no price. The first photo comes later, where it fits the chat.";
