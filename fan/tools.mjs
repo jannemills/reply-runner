@@ -56,7 +56,15 @@ export const TOOLS = [
   {
     name: "send_reply",
     description: "Send your reply to this fan. Works once. Each line goes out as its own message, at most three. It may be refused; the result says why.",
-    inputSchema: { type: "object", properties: { text: { type: "string" } }, required: ["text"], additionalProperties: false },
+    inputSchema: {
+      type: "object",
+      properties: {
+        text: { type: "string" },
+        topic: { type: "string", enum: ["profile", "banter", "authorship"], description: "Use only for profile doubts, jokes about the replies, or a sincere question about who wrote them. Sends one text without a photo or offer." },
+      },
+      required: ["text"],
+      additionalProperties: false,
+    },
   },
   {
     name: "hand_over",
@@ -410,8 +418,10 @@ const ENGAGE_FIRST =
 const GOODBYE_NO_LOCK =
   "Not sent: his last message is a goodbye or good night, and a lock is not an answer to it. Send one short warm goodbye with send_reply; no photo, no price.";
 const EXPLAINS_AUTHORSHIP =
-  /\b(?:softver|program|kompjuter)\s+(?:pi[sš]e|kuca|sastavlja|odgovara)\b|\b(?:ovo|to)\s+je\s+softver\b|\b(?:pi[sš]e|kuca|sastavlja|odgovara|napisao|pisao|sastavio)\s+(?:je\s+)?(?:(?:kompjuterski|ra[cč]unarski)\s+)?(?:softver|program|kompjuter)\b|\b(?:poruke|odgovor[ei]?)\s+(?:(?:se|su|je|pi[sš]u|[sš]alju|sastavljaju|idu)\s+){0,3}automatsk[ei]\b|\bautomated (?:reply|replies|messages?)\b|\b(?:written|sent) by (?:a )?(?:program|software)\b|\b(?:program|software) (?:is )?(?:writ(?:es|ing)|answer(?:s|ing)|send(?:s|ing))\b|\b(?:poruke|odgovori)\b[^.!?\n]{0,28}\bu moje ime\b|\b(?:replies|messages)\b[^.!?\n]{0,45}\bon my behalf\b/i;
-const AUTHORSHIP_REPLY = "Use send_reply in his language. Match a joke with fresh banter. For sincere doubts, briefly reassure him about Andrea's identity or profile. Then return to his topic.";
+  /\b(?:softver|program|kompjuter)\s+(?:pi[sš]e|kuca|sastavlja|odgovara)\b|\b(?:ovo|to)\s+je\s+softver\b|\b(?:pi[sš]e|kuca|sastavlja|odgovara|napisao|pisao|sastavio)\s+(?:je\s+)?(?:(?:kompjuterski|ra[cč]unarski)\s+)?(?:softver|program|kompjuter)\b|\b(?:written|sent) by (?:a )?(?:program|software)\b|\b(?:program|software) (?:is )?(?:writ(?:es|ing)|answer(?:s|ing)|send(?:s|ing))\b|\b(?:poruke|odgovori)\b[^.!?\n]{0,28}\bu moje ime\b|\b(?:replies|messages)\b[^.!?\n]{0,45}\bon my behalf\b/i;
+const MENTIONS_AUTOMATED_REPLY =
+  /\bautomated (?:reply|replies|answers?|messages?)\b|\b(?:reply|replies|answers?|messages?) (?:is|are|was|were) automated\b|\bautomatsk[ei] (?:poruk[ae]|odgovor[ei]?)\b|\b(?:poruke|odgovor[ei]?)\s+(?:(?:se|su|je|pi[sš]u|[sš]alju|sastavljaju|idu)\s+){0,3}automatsk[ei]\b/i;
+const AUTHORSHIP_REPLY = 'Use send_reply in his language. Match a joke with fresh banter and a profile doubt with a brief reassurance. For a sincere question about who wrote a reply, answer directly that this reply is automated, with topic "authorship".';
 const FIRST_REPLY_NO_PHOTO =
   "Not sent: this is your first reply to him. A photo as the first answer reads like a bot. Answer what he wrote with send_reply, " +
   "in your own words, like a person texting back; no photo, no price. The first photo comes later, where it fits the chat.";
@@ -726,7 +736,7 @@ export class JobTools {
         await this.api.putNotes(this.fanUuid, mergeNotes(await this.api.getNotes(this.fanUuid), String(args.text ?? "")));
         return ok("Saved.");
       case "send_reply":
-        return this.#exclusive("You already replied.", () => this.#sendReply(String(args.text ?? "")), () => this.replied);
+        return this.#exclusive("You already replied.", () => this.#sendReply(String(args.text ?? ""), args.topic), () => this.replied);
       case "hand_over": {
         const reason = String(args.reason ?? "");
         if (reason === "authorship") return refuse(AUTHORSHIP_REPLY);
@@ -899,7 +909,10 @@ export class JobTools {
   /** Runs one send at a time, and only once: a repeated call (a client retry during the hold) must not send it twice. */
   // 27 Nov 2026: a send called alongside another was refused as "already sent" and the photo or the line was lost. Calls now wait their turn.
   async #exclusive(message, run, alreadyDone) {
-    const turn = this.#queue.then(() => (alreadyDone() ? refuse(message) : run()));
+    const turn = this.#queue.then(() => {
+      if (this.answeredReplyQuestion) return refuse("You already answered in one text. Send nothing else this turn.");
+      return alreadyDone() ? refuse(message) : run();
+    });
     this.#queue = turn.catch(() => {});
     return turn;
   }
@@ -1175,8 +1188,9 @@ export class JobTools {
     await this.api.setTyping(this.fanUuid, false);
   }
 
-  async #sendReply(reply) {
+  async #sendReply(reply, topic) {
     const { api, fanUuid } = this;
+    const replyQuestion = !this.research && ["profile", "banter", "authorship"].includes(topic);
     if (isHandedOver(await api.getNotes(fanUuid), this.now())) return refuse("This chat is with a person. Stop here.");
     const gate = await this.gate();
     if (!gate.ok) return refuse(gate.reason ?? "Not allowed now. Stop here.");
@@ -1185,21 +1199,27 @@ export class JobTools {
     const hold = this.sendAt ? Math.min(this.sendAt - this.now(), MAX_HOLD_MS) : 0;
     if (hold > 0) await this.#wait(hold);
 
-    // He wrote again or someone answered by hand while Claude was writing: this reply is out of date. Owner, 9 Dec 2026 (two fans
-    // left waiting, never late): one more message from him alone no longer drops the reply, as photos already did (#anchorHolds).
+    // A new line can turn a serious reply question into banter. Re-read that turn instead of sending the older answer.
+    // Other replies keep the existing one-message rebase (#anchorHolds).
     const latest = await api.fetchMessages(fanUuid);
-    if (!this.#anchorOk(latest)) {
+    const anchorHolds = replyQuestion ? newestPersonal(latest)?.uuid === this.newestUuid : this.#anchorOk(latest);
+    if (!anchorHolds) {
       this.wroteAgain = true;
       return refuse("The chat changed. Do not reply. Stop here.");
     }
 
-    if (!this.research && (EXPLAINS_AUTHORSHIP.test(reply) || claimsTyping(reply))) return refuse(AUTHORSHIP_REPLY);
+    if (!this.research && (EXPLAINS_AUTHORSHIP.test(reply) || claimsTyping(reply) ||
+      (topic !== "authorship" && MENTIONS_AUTOMATED_REPLY.test(reply)))) return refuse(AUTHORSHIP_REPLY);
     let text = finalText(reply);
     if (!text) return refuse("Refused: no links, no mention of AI, and at most 600 characters. Rewrite it without those.");
 
     // The Worker supplies the exact identity reply. Keep it as text and skip rules that rewrite fixed wording.
-    if (!this.research && text.replace(/'/g, "’") === this.identityReply) {
-      await this.#sendPart(this.identityReply, true);
+    const approvedIdentity = !this.research && text.replace(/'/g, "’") === this.identityReply;
+    if (approvedIdentity || replyQuestion) {
+      const wrongLanguage = approvedIdentity ? null : this.#languageRefusal(latest, text);
+      if (wrongLanguage) return refuse(wrongLanguage);
+      await this.#sendPart(approvedIdentity ? this.identityReply : text.replace(/\s*\n+\s*/g, " "), true);
+      this.answeredReplyQuestion = true;
       await api.putNotes(fanUuid, withReplyCount(await api.getNotes(fanUuid))).catch(() => {});
       return ok("Sent.");
     }
