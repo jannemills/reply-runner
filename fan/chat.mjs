@@ -379,8 +379,11 @@ const STOP_REASONS = {
 // and she answers him herself. This stop does not give itself back after 3 hours: it ends once she has typed to him after it
 // (reply.mjs), or when she deletes the line.
 const OWNER_HOLD = `${STOP_LINE}: he doubts who is replying and the bot's answer was not sent`;
+// Owner, 27 Dec 2026: he points to a message or chat they supposedly had on another app and it is still unclear after she asked him.
+const UNSURE_HOLD = `${STOP_LINE}: he points to a chat elsewhere and it is unclear what he means`;
+const isOwnerHold = (line) => line.startsWith(OWNER_HOLD) || line.startsWith(UNSURE_HOLD);
 export const ownerHoldAt = (notes) => {
-  const line = splitNotes(notes).own.split("\n").find((l) => l.startsWith(OWNER_HOLD));
+  const line = splitNotes(notes).own.split("\n").find(isOwnerHold);
   return line ? Number(/\[t=(\d+)\]/.exec(line)?.[1]) || 0 : 0;
 };
 
@@ -392,7 +395,7 @@ export const isHandedOver = (notes, now = Date.now()) =>
   splitNotes(notes).own.split("\n").some((line) => {
     if (!line.startsWith(STOP_LINE)) return false;
     if (line.startsWith(`${STOP_LINE}: he asked who writes the replies (`)) return false;
-    if (line.startsWith(OWNER_HOLD)) return /\[t=\d+\]/.test(line); // no 3-hour give-back: it ends when she has written to him herself
+    if (isOwnerHold(line)) return /\[t=\d+\]/.test(line); // no 3-hour give-back: it ends when she has written to him herself
     const at = Number(/\[t=(\d+)\]/.exec(line)?.[1]);
     return !!at && now - at < HAND_OVER_TTL_MS; // owner, 12 Nov 2026: an old line without a stamp no longer blocks a chat forever
   });
@@ -419,14 +422,14 @@ export function withStopLine(notes, reason, when, nowMs = Date.now()) {
   return withOwn(notes, own ? `${line}\n${own}` : line);
 }
 
-export function withOwnerHold(notes, when, nowMs = Date.now()) {
-  const line = `${OWNER_HOLD} (${when}) [t=${nowMs}]. Answer him yourself: the bot starts again once you have written to him, or when you delete this line.`;
+export function withOwnerHold(notes, when, nowMs = Date.now(), unsure = false) {
+  const line = `${unsure ? UNSURE_HOLD : OWNER_HOLD} (${when}) [t=${nowMs}]. Answer him yourself: the bot starts again once you have written to him, or when you delete this line.`;
   const own = splitNotes(notes).own.split("\n").filter((l) => !l.startsWith(STOP_LINE)).join("\n");
   return withOwn(notes, own ? `${line}\n${own}` : line);
 }
 
 export function withoutOwnerHold(notes) {
-  return withOwn(notes, splitNotes(notes).own.split("\n").filter((l) => !l.startsWith(OWNER_HOLD)).join("\n"));
+  return withOwn(notes, splitNotes(notes).own.split("\n").filter((l) => !isOwnerHold(l)).join("\n"));
 }
 
 export function withReplyCount(notes) {

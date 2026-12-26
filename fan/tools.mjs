@@ -225,6 +225,12 @@ export const TOOLS = [
     inputSchema: { type: "object", properties: { reason: { type: "string", description: "The trick in a few words, no chat text." } }, required: ["reason"], additionalProperties: false },
   },
   {
+    name: "stop_unsure",
+    description:
+      "He points to a message or chat you two supposedly had on another app (Telegram, Instagram...), you already asked him about it and it is still unclear what he means. Sends nothing, stops the chat for him, puts him on the list \"unsure\" and tells the owner, who answers him herself. Not when his words make it clear, not when he only says he saw you or came from there, and not when he has moved on to something else. Refused until you have asked him once and he has answered.",
+    inputSchema: { type: "object", properties: { his_words: { type: "string", description: "The first line of his where he brought it up, copied exactly." } }, required: ["his_words"], additionalProperties: false },
+  },
+  {
     name: "stop_non_buyer",
     description:
       "Stop answering him because you have tried everything and judge he will never buy. Sends nothing; the owner is told. He is answered again as soon as he pays anything. Refused if he ever bought content or tipped (a subscription alone does not count) and until he has had enough paid offers over enough days; the result says why. With asked_to_stop (he told her to stop writing or selling) there is no minimum of offers or days; the same with cannot_pay (he says he has no way to pay at all) and with wont_buy (he says plainly that he will not buy, pay, unlock or ever add a card). He then goes on the ignore list.",
@@ -464,6 +470,19 @@ const COSTLY_IDENTITY = [
 /** A draft she must not send: it explains who writes the replies or talks him out of the chat. */
 export const costlyIdentityLine = (text) => COSTLY_IDENTITY.some((re) => re.test(String(text ?? "")));
 const OWNER_TAKES_OVER = "Not sent. This chat is with the owner now: she answers him herself. Do not reply, do not send anything else. Stop here.";
+const GO_AROUND_FIRST =
+  "Not stopped: first go around it. React to him and ask one short playful question with send_reply so he says what it was, without confirming, denying or guessing. " +
+  "Only when he has answered and it is still unclear, call stop_unsure again with his_words = the first line where he brought it up, copied exactly.";
+const plainLine = (t) => String(t ?? "").toLowerCase().replace(/\s+/g, " ").trim();
+/** True when he really wrote these words lately, she asked him something after them and he has written again since. */
+export const wentAround = (newestFirst, fanUuid, hisWords) => {
+  const q = plainLine(hisWords);
+  if (q.length < 3) return false;
+  const recent = newestFirst.filter((m) => !isAutomatedOrBroadcast(m)).slice(0, 60).reverse();
+  const at = recent.findIndex((m) => m.sender?.uuid === fanUuid && plainLine(m.text).includes(q));
+  const asked = at < 0 ? -1 : recent.findIndex((m, i) => i > at && m.sender?.uuid !== fanUuid && isQuestion(m.text));
+  return asked > 0 && recent.slice(asked + 1).some((m) => m.sender?.uuid === fanUuid);
+};
 const AUTHORSHIP_REPLY = 'Use send_reply in his language. Match a joke with fresh banter. If he sincerely asks who is replying, whether the replies are AI, or asks again, reassure him that this is Andrea’s real profile in fresh words and pick up his topic. Set topic "authorship".';
 const FIRST_REPLY_NO_PHOTO =
   "Not sent: this is your first reply to him. A photo as the first answer reads like a bot. Answer what he wrote with send_reply, " +
@@ -712,7 +731,7 @@ export class JobTools {
    * @param {string=} o.ignoreListUuid
    * @param {() => Promise<{ok: boolean, reason?: string}>} o.gate asks the Worker whether sending is still allowed (pause, daily cap)
    */
-  constructor({ api, fanUuid, newestUuid, followUp, retryOffer, freeHook, thanks, tipGift, noSale, noOffers, freePpv, vip, trimChat, research, voice, speakFn, sendAt, rules, usaListUuid, ignoreListUuid, realnaListUuid, gate, lines, sleep, now, random, identityReply }) {
+  constructor({ api, fanUuid, newestUuid, followUp, retryOffer, freeHook, thanks, tipGift, noSale, noOffers, freePpv, vip, trimChat, research, voice, speakFn, sendAt, rules, usaListUuid, ignoreListUuid, realnaListUuid, unsureListUuid, gate, lines, sleep, now, random, identityReply }) {
     // fv-17 check, 28 Nov 2026: the same sentence went to several fans within hours. lines.check(hashes) says whether one of these
     // six-word runs went to any fan in the last 48 h; lines.add(hashes) records a sent reply. Only hashes leave the runner, never text.
     this.lines = lines ?? null;
@@ -740,6 +759,7 @@ export class JobTools {
     this.usaListUuid = usaListUuid;
     this.ignoreListUuid = ignoreListUuid;
     this.realnaListUuid = realnaListUuid;
+    this.unsureListUuid = unsureListUuid;
     this.gate = gate;
     this.identityReply = identityReply;
     this.sleep = sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
@@ -763,7 +783,7 @@ export class JobTools {
   async #call(name, args) {
     if (this.research && !RESEARCH_TOOLS.some((t) => t.name === name)) return refuse("Not available in this chat.");
     if (this.notBuying && name.startsWith("send_")) return refuse("You stopped answering him. Send nothing.");
-    if (name.startsWith("send_") || ["hand_over", "stop_chat", "stop_non_buyer", "stop_trickster"].includes(name)) this.acted = true;
+    if (name.startsWith("send_") || ["hand_over", "stop_chat", "stop_non_buyer", "stop_trickster", "stop_unsure"].includes(name)) this.acted = true;
     if (["send_photo", "send_ppv_pack", "send_moment_photos", "send_selfie"].includes(name)) this.photoTried = true;
     if (name === "send_ppv_pack" || (name === "send_photo" && args.kind === "paid")) this.paidTried = true;
     switch (name) {
@@ -897,6 +917,8 @@ export class JobTools {
         // Owner, 10 Dec 2026: a fan under 18 goes on "ignore" at once; the sweep adds him again if this call fails.
         if (this.ignoreListUuid) await this.api.addToList(this.ignoreListUuid, [this.fanUuid]).catch(() => {});
         return ok("Chat stopped.");
+      case "stop_unsure":
+        return this.#stopUnsure(args.his_words);
       case "stop_trickster": {
         const reason = String(args.reason ?? "").slice(0, 30);
         if (this.vip) {
@@ -1286,6 +1308,22 @@ export class JobTools {
     if (!this.ownerHeld) this.alerts.push({ kind: "needs_person", reason: "realna: answer not sent, yours" });
     this.ownerHeld = true;
     return refuse(OWNER_TAKES_OVER);
+  }
+
+  /**
+   * Owner, 27 Dec 2026: "if someone points to some message that we are chatting with him on other platform like telegram, if we are
+   * not sure after going around we should stop chatting with him" and he goes to the list "unsure". The stop is the same as for
+   * "realna": VIPs too, until she has written to him herself. "After going around" is checked: she asked him and he answered.
+   */
+  async #stopUnsure(hisWords) {
+    const { api, fanUuid } = this;
+    if (isHandedOver(await api.getNotes(fanUuid), this.now())) return refuse("This chat is with a person. Stop here.");
+    if (!wentAround(await this.readChat(SALES_HISTORY_MESSAGES).catch(() => []), fanUuid, hisWords)) return refuse(GO_AROUND_FIRST);
+    await api.putNotes(fanUuid, withOwnerHold(await api.getNotes(fanUuid), belgradeNow(this.now()), this.now(), true));
+    await api.markChatUnread(fanUuid).catch(() => {});
+    if (this.unsureListUuid) await api.addToList(this.unsureListUuid, [fanUuid]).catch(() => {});
+    this.alerts.push({ kind: "needs_person", reason: "unsure: chat elsewhere, yours" });
+    return ok("Stopped. The owner answers him herself. Send nothing.");
   }
 
   async #sendReply(reply, topic) {

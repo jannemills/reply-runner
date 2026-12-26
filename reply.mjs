@@ -304,6 +304,7 @@ if (jobRes.status === 404) {
       usaListUuid: job.usaListUuid,
       ignoreListUuid: job.ignoreListUuid,
       realnaListUuid: job.realnaListUuid,
+      unsureListUuid: job.unsureListUuid,
       gate: async () => {
         try {
           const res = await post("/may-send", {});
