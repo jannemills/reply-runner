@@ -6,6 +6,8 @@ export const isAutomatedOrBroadcast = (m) => m.type === "BROADCAST" || m.type.st
 // Owner, 28 Dec 2026 (a fan who asked "Are you A.I.?" got a hedge about "how the replies are written"): a question whether the one
 // he is writing to is AI or a bot is never answered by the replier; the chat goes to the owner. A question about the profile or the
 // photos being AI is not this: the model answers that they are real.
+/** His line as the checks read it: his own words, with the English translation under them when there is one (translate.mjs). */
+export const said = (m) => [m.text, m.english].filter(Boolean).join("\n");
 const ASKS_IF_AI = [
   /\b(?:are|r) (?:you|u) (?:(?:really|actually|just|even|real or) )*(?:an? )?(?:a\.?\s?i\b\.?|(?:chat ?)?bot\b|robot\b|automated\b)(?!\s*(?:profile|account|page|photo|picture|pic|video))/i,
   /\bam i (?:talking|chatting|speaking|texting) (?:to|with) (?:an? )?(?:a\.?\s?i\b|(?:chat ?)?bot\b|robot\b|machine\b|computer\b)/i,
@@ -20,7 +22,7 @@ export const asksIfAI = (newestFirst, fanUuid) => {
   for (const m of newestFirst) {
     if (isAutomatedOrBroadcast(m)) continue;
     if (m.sender?.uuid !== fanUuid) return false;
-    if (ASKS_IF_AI.some((re) => re.test(String(m.text ?? "")))) return true;
+    if (ASKS_IF_AI.some((re) => re.test(said(m)))) return true;
   }
   return false;
 };
@@ -235,13 +237,16 @@ export function formatResearchChat(newestFirst, creatorUuid) {
     .join("\n");
 }
 
-/** What the fan wrote since the last personal answer, oldest first. This is what the filter checks. */
-export function newFanMessages(newestFirst, fanUuid) {
+/**
+ * What the fan wrote since the last personal answer, oldest first, for the checks: with the English translation under a line that has
+ * one. The filter gets his own words only (`original`).
+ */
+export function newFanMessages(newestFirst, fanUuid, { original = false } = {}) {
   const lines = [];
   for (const m of newestFirst) {
     if (isAutomatedOrBroadcast(m)) continue;
     if (m.sender.uuid !== fanUuid) break;
-    if (messageText(m)) lines.unshift(messageText(m));
+    if (messageText(m)) lines.unshift([messageText(m), !original && m.english].filter(Boolean).join("\n"));
   }
   return lines.join("\n");
 }

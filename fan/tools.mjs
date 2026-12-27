@@ -8,6 +8,7 @@ import { replacementDue, withReplacement, ignoreLiftDue,
   isHandedOver,
   mergeNotes,
   newFanMessages,
+  said,
   newestPersonal,
   hadPaymentTrouble,
   buyerNudgeDue,
@@ -409,13 +410,15 @@ const GET_TO_KNOW =
   "a free photo is fine where it fits. We do not sell to a newcomer before that. Judge him from his own words, not from the clock: the moment he asks to see you, says yes to your tease, " +
   "gets hot or shows he means to pay or unlock, the small first unlock goes out in that reply. If he already did that in words the system missed, " +
   "call send_photo again with his exact words in his_ask and it goes out. Otherwise no lock today and no hint at one.";
-// Owner, 23 Dec 2026 (a lock before any free photo lost newcomers): several free pictures first, to engage. A fan who explicitly asks
-// for photos in a hot chat may be sent the paid one at once.
+// Owner, 23 Dec 2026 (a lock before any free photo lost newcomers): several free pictures first, to engage. Since 28 Dec 2026 a
+// chat that turns hot skips them and the paid one goes at once.
 export const FREE_BEFORE_PAID = 3;
+// Owner, 28 Dec 2026: "three free photos are not strict limits, they are just standard but there are exceptions because our most
+// important goal is SELLING". So this is said once per reply and the model judges; heat skips it altogether.
 const FREE_FIRST =
-  "Not sent: he has never paid you and has had fewer than three free photos from you, and those come first. Answer what he said or asked, warmly " +
-  "and in your own words, and send send_photo kind free (from the free folders) or send_moment_photos with it: no price, no word about paying. " +
-  "One per reply; the priced one comes after them, or at once when he explicitly asks for photos while the chat is hot.";
+  "Not sent yet: he has never paid you and has had fewer than three free photos from you. Free ones first is the usual pace, not a limit: selling is the goal. " +
+  "If you see a real chance to sell now (he asks to see you, flirts, is taken with you, is generous, talks about money), call send_photo kind paid and it goes out: one single at $3-5, its caption answering him. " +
+  "If there is no such sign yet, answer what he said, warmly and in your own words, with send_photo kind free (from the free folders) or send_moment_photos: no price, no word about paying. One photo message per reply.";
 // Owner, 26 Dec 2026 (a newcomer had three free photos in his first five minutes, asking for none): "we shouldn't rush to
 // send even free pictures to newcomers at first, let's engage first". In his first day a never-paid fan who writes gets a free photo
 // he did not ask for only after this many replies of hers, and again only after this many replies since her last one.
@@ -667,7 +670,7 @@ export function postBuyInterview(messages, fanUuid, now, text) {
  * $25 photos within minutes. Serbian in Latin and Cyrillic, and English.
  */
 export const asksForPhoto = (text) =>
-  /(show me|send me|let me see|lemme see|(can|could|may) i see\b|\bsee (u|ya|you) (rn|right now|now)\b|\bsend (it|one|them|that|more|a pic)\b|\bshow (it|yourself|urself)\b|wanna see|want to see|see (more|your|all)|your (body|face|lips|ass|boobs|tits|pics?|photos?)|whole body|pics?\b|photos?\b|phots|picture|nudes?|selfie|gift for it|slik|sli[cč]ic|сличиц|fotk|posalji|pošalji|pokazi|pokaži|da te vidim|vidim te|da (ih |je )?vidim (te|tvoj|tvoje|tvoju|oci|oči|sise|guz|samo)|obecala si|obećala si|golisav|golu|голу|обећала си|tvoje telo|telo tvoje|слик|пошаљи|покажи|да те видим|да видим)/iu.test(text ?? "");
+  /(show me|send me|let me see|lemme see|(can|could|may) i see\b|\bsee (u|ya|you) (rn|right now|now)\b|\bsend (it|one|them|that|more|a pic)\b|\bshow (it|yourself|urself)\b|wanna see|want to see|see (more|your|all)|your (body|face|lips|ass|boobs|tits|pics?|photos?)|whole body|pics?\b|photos?\b|phots|picture|nudes?|selfie|gift for it|slik|sli[cč]ic|сличиц|fotk|posalji|pošalji|pokazi|pokaži|da te vidim|vidim te|da (ih |je )?vidim (te|tvoj|tvoje|tvoju|oci|oči|sise|guz|samo)|obecala si|obećala si|golisav|golu|голу|фото(?!граф|апп)|фоточк|(?<!\p{L})нюд(?:ы|сы|сов|с)?(?!\p{L})|(?:скинь|кидай|пришли|отправь)(?!\p{L}) [^.!?\n]{0,30}(?:себя|грудь|сиськ|попк|тело|трусик)|обећала си|tvoje telo|telo tvoje|слик|пошаљи|покажи|да те видим|да видим)/iu.test(text ?? "");
 
 // varying-starfish-79, 9 Dec 2026: she teased "this one is yours if you want it", he said "Yes please" and then "send it pls", and
 // the new-fan lock guard read that as "asked for nothing" three times until he left. A yes to her own photo tease is his ask.
@@ -677,7 +680,7 @@ const SAYS_YES = /^\W*(yes+|yeah|yep|yup|ya+|sure|ok(ay)?|please|pls|plz|of cour
 export const acceptsHerTease = (newestFirst, fanUuid) => {
   const i = newestFirst.findIndex((m) => m.sender?.uuid !== fanUuid && !isAutomatedOrBroadcast(m));
   if (i <= 0 || newestFirst[i].hasMedia || !HER_TEASE.test(newestFirst[i].text ?? "")) return false;
-  return newestFirst.slice(0, i).some((m) => m.sender?.uuid === fanUuid && SAYS_YES.test(m.text ?? ""));
+  return newestFirst.slice(0, i).some((m) => m.sender?.uuid === fanUuid && (SAYS_YES.test(m.text ?? "") || SAYS_YES.test(m.english ?? "")));
 };
 
 // 3-h review, 5 Dec 2026: locks went out as the answer to plain talk (a PC build, his charity work, a request to change channel).
@@ -687,7 +690,24 @@ export const WARM =
 // Owner, 6 Dec 2026: explicit heat in his own words, in the languages fans write. A fan who writes like this is asking for the sale.
 export const HOT =
   /(horny|turned on|so hard|hard for|rock hard|naked|nudes?\b|pussy|\bcock|\bdick|\bcum|\bwet\b|boobs|\bbobs\b|boobies|\bporn|\btits?\b|titties|\bass\b|booty|fuck|\bsuck|\blick|jerk(ing)? off|j[ea]k(e|ing)? (me |it )?off\b|stroking|gooning|masturbat|napaljen|pi[cč]i[cč]|\bli[zž](em|e[sš]|ao|ati)\b|se di[zž]e|uzbu[dđ]|drka|di[zž]e mi|digao|tvrd|pi[cč]k|pizd|guz|\bsis[eaui]|kurac|kur[cč]i|jeb|svr[sš]|\bgol[au]\b|geil|nackt|titten|muschi|schwanz|caliente|cachond|\btetas|\bculo|co[ñn]o|\bpolla|\bverga|desnuda|\bnuda\b|cazzo|\bfiga|ga[cć]ic|bez (majice|brusa|brushaltera|ode[cć]e|ve[sš]a)|skin(i|em|e[sš]|uo|ula|uti) (se\b|majic|sve\b|nepotrebn)|topless|want(s)? (you|u) (right now|rn|now|so bad|so much|badly)|need (you|u) (right now|rn|now|so bad|badly)|\bi want (you|u)\b(?! to\b)|comerte|te com(o|er[ií]a)\b|te deseo|follar|ich will dich|ho[cć]u te\b|[zž]elim te\b|take (it|them|your \w+) off|take off your|without (a |your )?(shirt|top|bra|clothes)|sin (ropa|camiseta|sost[eé]n)|qu[ií]tate|ohne (shirt|kleidung)|🍆|💦|🍑|🤤)/iu;
-export const isHot = (text) => HOT.test(String(text ?? ""));
+// Owner, 28 Dec 2026 (a Russian fan asked for nudes for 30 minutes and no offer was pushed): Russian heat, and a few softer
+// English lines. \b does not work on Cyrillic, so word edges are \p{L} look-arounds. Common swearing is left out.
+export const HOT_MORE = new RegExp(
+  [
+    "(?<!\\p{L})(?:гол(?:ый|ая|ые|ой|ую|ым|ыми|ышом|еньк\\p{L}*)|нюд(?:ы|сы|сов|с)?)(?!\\p{L})",
+    "(?<!\\p{L})без\\s+(?:вещей|одежды|лифчика|трусов|трусиков|белья)(?!\\p{L})",
+    "(?<!\\p{L})(?:разде(?:нь|ться|вайся|ваю)\\p{L}*|трусик\\p{L}*|сиськ\\p{L}*|сисечк\\p{L}*|пососи\\p{L}*|отсос\\p{L}*|минет\\p{L}*|дроч\\p{L}*|возбу(?:д|жд)\\p{L}*|кончаю)",
+    "(?<!\\p{L})(?:по|вы|от|за)?трах(?:а[юлтвец]|н[уи])\\p{L}*",
+    "(?<!\\p{L})(?:вы|за|от|по)?[её]б(?:у|ать|ал\\p{L}*|[её]т|[её]шь|и|ля)(?!\\p{L})",
+    "(?<!\\p{L})(?<!ни )(?<!(?:пош[её]л|пошла|иди) на )ху(?:й|я|ем|е|ю|и)(?!\\p{L})",
+    "(?<!\\p{L})пизд(?:а|у|ы|е|ой|[её]нк\\p{L}*|очк\\p{L}*)(?!\\p{L})",
+    "(?<!\\p{L})хочу\\s+тебя(?!\\p{L}|\\s+\\p{L}+(?:ть|ти)(?!\\p{L}))",
+    "\\b(?:i|i['’]ll|i will|i wanna|i want to|i would|let me|while i|can i) eat you\\b|\\byou eat me\\b|\\beat me out\\b",
+    "\\b(?:fingers?|me|myself) (?:deep )?inside (?:of )?you\\b|\\bride me\\b",
+  ].join("|"),
+  "iu",
+);
+export const isHot = (text) => HOT.test(String(text ?? "")) || HOT_MORE.test(String(text ?? ""));
 // Owner, 17 Dec 2026: a fan who has been with her over 2 days is answered at a random 0-5 minutes, unless the conversation is hot.
 // Hot = in the last hour his lines carry heat, ask to see her, bring up paying, or say yes to her tease.
 // Owner, 26 Dec 2026: 1-3 minutes after he wrote (was 0-5): instant replies in a long, calm chat made a fan ask how she types so fast.
@@ -702,7 +722,7 @@ export const OLD_FAN_MS = 48 * 3600_000;
 const HOT_LOOKBACK_MS = 60 * 60_000;
 export const conversationHot = (newestFirst, fanUuid, now = Date.now()) => {
   const his = newestFirst.filter((m) => m.sender?.uuid === fanUuid && m.text && now - Date.parse(m.sentAt) <= HOT_LOOKBACK_MS);
-  const text = his.map((m) => m.text).join("\n");
+  const text = his.map(said).join("\n");
   return isHot(text) || asksForPhoto(text) || raisesPaying(text) || acceptsHerTease(newestFirst, fanUuid);
 };
 /** The chat goes back more than 2 days (or fills a whole page, so it is older than what we read). */
@@ -715,7 +735,7 @@ const BIRTHDAY = /(birthday|b-?day|cumplea[ñn]os|\bcumple\b|ro[đd]j?endan|ро
 export const asksHer = (text) => isQuestion(text) || CONTACT_ASK.test(String(text ?? ""));
 /** His last `n` text lines, newest first, skipping automated and broadcast messages. */
 export function hisRecentLines(newestFirst, fanUuid, n = 5) {
-  return newestFirst.filter((m) => m.sender?.uuid === fanUuid && !isAutomatedOrBroadcast(m) && m.text).slice(0, n).map((m) => m.text);
+  return newestFirst.filter((m) => m.sender?.uuid === fanUuid && !isAutomatedOrBroadcast(m) && m.text).slice(0, n).map(said);
 }
 /** A caption with no real words: emoji, punctuation or at most two short words. */
 export const bareCaption = (text) => {
@@ -1028,7 +1048,7 @@ export class JobTools {
         // Owner, 6 Dec 2026: a fan who asked, brought up paying or is hot is sold to from her second reply on.
         // Owner, 27 Dec 2026: newcomers are not sold to at once ("only after engaging, communicating, connecting and if he asks"),
         // and, later the same day, "if the conversation is heat we could try to sell": heat opens it like an ask.
-        const hisText = hisMsgs.filter((m) => m.text).map((m) => m.text).join("\n");
+        const hisText = hisMsgs.filter((m) => m.text).map(said).join("\n");
         if (asksForPhoto(hisText) || raisesPaying(hisText) || isHot(hisText) || acceptsHerTease(chat, this.fanUuid)) return null;
         if (his <= 2 && !herFreePhotos.length) return "early";
         return lightFanTooEarly(his, herFreePhotos, hisMsgs) &&
@@ -1049,7 +1069,7 @@ export class JobTools {
     this.gettingToKnowKnown ??= this.readChat(SALES_HISTORY_MESSAGES)
       .then(async (chat) => {
         if (!inFirstDay(chat, this.now(), chat.length < SALES_HISTORY_MESSAGES)) return false;
-        const hisText = chat.filter((m) => m.sender?.uuid === this.fanUuid && m.text).map((m) => m.text).join("\n");
+        const hisText = chat.filter((m) => m.sender?.uuid === this.fanUuid && m.text).map(said).join("\n");
         // Owner, 27 Dec 2026: a newcomer is sold to after connecting, when he asks, or when the conversation turns hot.
         if (asksForPhoto(hisText) || raisesPaying(hisText) || isHot(hisText) || acceptsHerTease(chat, this.fanUuid)) return false;
         const insights = await this.api.getFanInsights(this.fanUuid).catch(() => null);
@@ -1078,7 +1098,8 @@ export class JobTools {
       if (chat.filter((m) => m.sender?.uuid !== this.fanUuid && m.hasMedia && !m.pricing && !isAutomatedOrBroadcast(m)).length >= FREE_BEFORE_PAID) return false;
       if (raisesPaying(newFanMessages(chat, this.fanUuid))) return false;
       const recent = hisRecentLines(chat, this.fanUuid, 6).join("\n");
-      if (isHot(recent) && (asksForPhoto(recent) || acceptsHerTease(chat, this.fanUuid))) return false;
+      // Owner, 28 Dec 2026 ("heat skips the free photos"): a new fan who turns hot gets the paid offer at once, asked or not.
+      if (isHot(recent)) return false;
       const pool = await this.#getPool();
       if (!pool) return false;
       const history = await this.#history(chat);
@@ -1087,6 +1108,11 @@ export class JobTools {
       return pool.free.some((p) => !history.seen.has(p.uuid)) && !photoRefusal("free", history, this.now(), undefined, this.rules, true);
     })().catch(() => false);
     return this.freeFirstKnown;
+  }
+
+  #freeFirstOnce() {
+    this.freeFirstTold = true; // the model has the usual pace in front of it; a paid photo it still picks goes out
+    return refuse(FREE_FIRST);
   }
 
   /** True while a free photo he did not ask for would rush a newcomer (NEWCOMER_FREE_AFTER_REPLIES, NEWCOMER_FREE_GAP). */
@@ -1169,10 +1195,11 @@ export class JobTools {
     if (!(await this.#gettingToKnow()) && (await this.#freeFirst())) {
       if (paced)
         return "<before_you_write>\nHe is new: first engage, connect and be close to him, with words only. No free photo yet and no hint at one: answer what he said, pick up his own details, ask about him, give him a piece of you, flirt lightly.\n</before_you_write>";
-      const owed = (await this.#photoAskOpen()) || (await this.#hotOpen());
-      return owed
-        ? "<before_you_write>\nHe has never paid and has had fewer than three free photos: answer him with a free one in this reply (send_photo kind free or send_moment_photos, your words as its line), called before any send_reply. No price yet.\n</before_you_write>"
-        : "<before_you_write>\nHe has never paid and has had fewer than three free photos. Engage him with one now where it fits (send_photo kind free or send_moment_photos), after answering what he said. No paid photo yet, unless he explicitly asks for photos while the chat is hot.\n</before_you_write>";
+      this.freeFirstTold = true; // told here, so a paid photo the model judges right is not refused for it
+      const chance = "If you see a real chance to sell now (he asks to see you, flirts, is taken with you, is generous, talks about money), send one paid single at $3-5 instead (send_photo kind paid).";
+      return (await this.#photoAskOpen())
+        ? `<before_you_write>\nHe asked to see you, has never paid and has had fewer than three free photos, which is the usual pace and not a limit. Selling is the goal. ${chance} Otherwise answer him with a free one in this reply (send_photo kind free or send_moment_photos, your words as its line). Call the photo tool before any send_reply.\n</before_you_write>`
+        : `<before_you_write>\nHe has never paid and has had fewer than three free photos, which is the usual pace and not a limit. Selling is the goal. ${chance} Otherwise engage him with a free one where it fits (send_photo kind free or send_moment_photos), after answering what he said.\n</before_you_write>`;
     }
     // Owner, 27 Dec 2026 ("no limit on the offers but we don't bother with ppvs, we need to earn them with engaging"): told up
     // front, never a refusal. While her newest offer of the last hours is unopened and he has not asked, this reply is words.
@@ -1426,7 +1453,7 @@ export class JobTools {
       if (!this.photoNudged) {
         this.photoNudged = true;
         this.offerOwed = true;
-        if (await this.#freeFirst()) return refuse(FREE_FIRST);
+        if (await this.#freeFirst()) return this.#freeFirstOnce();
         return refuse(
           "Not sent: he asked to see you and you have photos for him. Answer his ask with the photo itself, the way the owner sells: " +
             "send_photo (paid at his usual price, or free if he has had nothing warm from you yet) or send_ppv_pack, with your words as its short caption. " +
@@ -1440,7 +1467,7 @@ export class JobTools {
     if (!firstReply && !this.photoSent && !this.photoTried && !this.photoNudged && !this.hotNudged && !this.followUp && !this.thanks && !this.noSale && !this.noOffers && !this.research && (await this.#hotOpen()) && !((await this.#freeTooSoon()) && (await this.#freeFirst()))) {
       this.hotNudged = true;
       this.offerOwed = true;
-      return refuse((await this.#freeFirst()) ? FREE_FIRST : HOT_NO_OFFER);
+      return (await this.#freeFirst()) ? this.#freeFirstOnce() : refuse(HOT_NO_OFFER);
     }
 
     // Owner, 10 Dec 2026 ("be smart and always sell"): in 34 of 47 runs a photo was picked, a hold refused it and only words went out.
@@ -1623,7 +1650,7 @@ export class JobTools {
     if (!this.paidSent && pointsAtPhoto(text)) {
       if (!this.photoSent && (this.lockRefusals ??= 0) < 2) {
         this.lockRefusals += 1;
-        if (await this.#freeFirst()) return refuse((await this.#freeTooSoon()) ? ENGAGE_FIRST : FREE_FIRST);
+        if (await this.#freeFirst()) return (await this.#freeTooSoon()) ? refuse(ENGAGE_FIRST) : this.#freeFirstOnce();
         return refuse("Not sent: your line points him to a photo and no new one goes with it. Send a new one NOW: send_photo kind paid, with this line as its caption.");
       }
       // The model still did not send one, so the code does.
@@ -2232,7 +2259,7 @@ export class JobTools {
       if (early === "light" && !(await this.#quotesHisAsk(args.his_ask))) return refuse(LIGHT_FAN_WAIT);
       // Owner, 16 Dec 2026: a quiet newcomer's first day is for getting to know each other; his own words open it.
       if ((await this.#gettingToKnow()) && !(await this.#quotesHisAsk(args.his_ask))) return refuse(GET_TO_KNOW);
-      if (await this.#freeFirst()) return refuse((await this.#freeTooSoon()) ? ENGAGE_FIRST : FREE_FIRST);
+      if (!this.freeFirstTold && (await this.#freeFirst())) return this.#freeFirstOnce();
       if (early === "early" && !this.earlyPaidNudged) {
         this.earlyPaidNudged = true;
         return refuse(EARLY_PAID);
@@ -2412,7 +2439,7 @@ export class JobTools {
     const boughtLately = history.lastBoughtAt && this.now() - history.lastBoughtAt < 30 * 60_000;
     // Only real topic talk counts (lines of four words or more); short "ok"/"haha" lines say nothing about the mood.
     const topicLines = recent.filter((t) => (t.match(/\p{L}+/gu) ?? []).length >= 4);
-    if (!this.topicNudged && !askedOrPaying && !boughtLately && topicLines.length >= 2 && !recent.some((t) => WARM.test(t))) {
+    if (!this.topicNudged && !askedOrPaying && !boughtLately && topicLines.length >= 2 && !recent.some((t) => WARM.test(t) || isHot(t))) {
       this.topicNudged = true;
       return "Not sent: his last messages are about something else (work, a hobby, his day) with no flirting, and a lock dropped into that topic sits unopened. Stay in his topic in words now and turn it warmer yourself (a tease, a compliment, a piece of you); the priced one comes when he flirts back or asks. Only if you judge the mood really is warm, call this again and it goes out, with a caption that fits what he just said.";
     }
