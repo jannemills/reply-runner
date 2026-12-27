@@ -460,7 +460,18 @@ export function priceAnchorUsd(insights) {
 }
 
 /** Why this photo may not go out now, or null when it may. */
+/**
+ * Owner, 28 Dec 2026 (excellent-krill-74 bought $9, then left $12, $10 and $9 locked): when a buyer leaves two offers in a row locked,
+ * one free photo goes out to keep him engaged, teased and interested, and the sale is tried again once he warms to it.
+ */
+export const RESCUE_AFTER_UNBOUGHT = 2;
+/** True while that free photo is owed: none has gone to him since the second of the locked offers. */
+export const rescueDue = (h) => h.bought > 0 && h.unboughtRun >= RESCUE_AFTER_UNBOUGHT && !(h.lastFreeAt > h.offers[h.unboughtRun - RESCUE_AFTER_UNBOUGHT]?.at);
+/** He wrote after a free photo that followed her newest locked offer: time to fight for the sale again. */
+export const freeWarmed = (h) => h.bought > 0 && h.unboughtRun >= RESCUE_AFTER_UNBOUGHT && h.lastFreeAt > h.offers[0]?.at && h.lastFanAt > h.lastFreeAt;
+
 export function photoRefusal(kind, h, now, priceUsd, rules, firstBuyer = false) {
+  if (kind === "free" && rescueDue(h)) return null; // it passes the streak, hour, day and locked-offer holds
   // Owner, 10 Nov 2026: a fan who never paid gets a few free photos, then a small first unlock instead of more free ones.
   // Owner, 17 Nov 2026: no fixed price or format for the first unlock any more; the model decides it per fan (small and easy).
   if (firstBuyer && kind === "free" && rules.freeBeforeFirstBuy != null && h.freePhotos >= rules.freeBeforeFirstBuy)
