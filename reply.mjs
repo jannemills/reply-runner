@@ -3,7 +3,7 @@
 // Never print the job, the chat or Claude's output: this log is public.
 import { createApi } from "./fan/api.mjs";
 import { FALLBACK, runAgent, runFilter } from "./fan/claude.mjs";
-import { answeredSince, cameBackAt, freePhotoSince, herLastTypedAt, formatChat, isHandedOver, ownerHoldAt, withoutOwnerHold, justJoined, lowSignalKind, needsReply, newCreatorMessages, newFanMessages, newestPersonal, reactedTo, researchNeedsReply, splitNotes, stillNewest, unansweredRuns, quietStarter, isIcebreaker, isEarlyChat, FAST_MODEL, styleRut, followerOnly } from "./fan/chat.mjs";
+import { answeredSince, cameBackAt, freePhotoSince, herLastTypedAt, formatChat, isHandedOver, ownerHoldAt, withoutOwnerHold, justJoined, lowSignalKind, needsReply, newCreatorMessages, newFanMessages, newestPersonal, reactedTo, researchNeedsReply, splitNotes, stillNewest, unansweredRuns, quietStarter, isIcebreaker, isEarlyChat, FAST_MODEL, styleRut, followerOnly, asksIfAI, withOwnerHold, belgradeNow } from "./fan/chat.mjs";
 import { classifyPhoto, fanPhotoMessages } from "./fan/vision.mjs";
 import { startToolServer } from "./fan/mcp.mjs";
 import { JobTools, RESEARCH_TOOLS, toolsFor, conversationHot, oldChat, pacedTime } from "./fan/tools.mjs";
@@ -134,6 +134,14 @@ if (jobRes.status === 404) {
     const herWindow = justJoined(messages) ? OWNER_ACTIVE_NEW_FAN_MS : OWNER_ACTIVE_MS;
     if (herAt && Date.now() - herAt < herWindow) return void (await post("", { done: true, skipped: "owner_active", retryAt: herAt + herWindow }));
     const wrote = needsReply(messages, fanUuid);
+    // Owner, 28 Dec 2026: asked whether she is AI, the replier sends nothing and stops for him until the owner has written.
+    if (wrote && asksIfAI(messages, fanUuid)) {
+      await api.putNotes(fanUuid, withOwnerHold(await notes0P, belgradeNow(Date.now()), Date.now()));
+      await api.markChatUnread(fanUuid).catch(() => {});
+      if (job.realnaListUuid) await api.addToList(job.realnaListUuid, [fanUuid]).catch(() => {});
+      console.log("asked if AI: handed to the owner, nothing sent");
+      return void (await post("", { done: true, skipped: "handed_over", alerts: [{ kind: "needs_person", reason: "asks if AI: not answered, yours" }] }));
+    }
     // Owner, 17 Dec 2026: a fan older than 2 days whose conversation is not hot is answered at a random 1-3 minutes (26 Dec 2026; was 0-5). The Worker
     // marks the jobs this may apply to (mayPace); the job ends here and the Worker starts it again at that time (no model run now).
     if (job.mayPace && wrote && !job.tip && oldChat(messages) && !conversationHot(messages, fanUuid)) {

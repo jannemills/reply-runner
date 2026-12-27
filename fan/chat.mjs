@@ -3,6 +3,28 @@ import { createHash } from "node:crypto";
 
 export const isAutomatedOrBroadcast = (m) => m.type === "BROADCAST" || m.type.startsWith("AUTOMATED");
 
+// Owner, 28 Dec 2026 (a fan who asked "Are you A.I.?" got a hedge about "how the replies are written"): a question whether the one
+// he is writing to is AI or a bot is never answered by the replier; the chat goes to the owner. A question about the profile or the
+// photos being AI is not this: the model answers that they are real.
+const ASKS_IF_AI = [
+  /\b(?:are|r) (?:you|u) (?:(?:really|actually|just|even|real or) )*(?:an? )?(?:a\.?\s?i\b\.?|(?:chat ?)?bot\b|robot\b|automated\b)(?!\s*(?:profile|account|page|photo|picture|pic|video))/i,
+  /\bam i (?:talking|chatting|speaking|texting) (?:to|with) (?:an? )?(?:a\.?\s?i\b|(?:chat ?)?bot\b|robot\b|machine\b|computer\b)/i,
+  /\byou(?:['’]re| are) (?:an? )?(?:ai|a\.i\.?|bot)\b[^.!\n]{0,20}\?/i,
+  /(?<![\p{L}])(?:jesi(?: li)?|da li si|jel si|je ?l['’]? si)(?: ti)? (?:(?:neki|neka|pravi|obi[cč]an) )?(?:ai|bot|robot|ve[sš]ta[cč]ka inteligencija)(?![\p{L}])/iu,
+  /(?<![\p{L}])ti si (?:ai|bot|robot)\s*\?/iu,
+  /(?<![\p{L}])ты (?:что,? )?(?:бот|робот|ии|нейросеть)(?![\p{L}])/iu,
+  /\bbist du (?:ein[e]? )?(?:ki|bot|roboter)\b|\beres (?:una? )?(?:ia|bot|robot)\b/i,
+];
+/** True when something he wrote since her last message asks whether she (the one writing) is AI or a bot. */
+export const asksIfAI = (newestFirst, fanUuid) => {
+  for (const m of newestFirst) {
+    if (isAutomatedOrBroadcast(m)) continue;
+    if (m.sender?.uuid !== fanUuid) return false;
+    if (ASKS_IF_AI.some((re) => re.test(String(m.text ?? "")))) return true;
+  }
+  return false;
+};
+
 /** The newest message that a person wrote. Automations and mass messages don't count as answers. */
 export const newestPersonal = (newestFirst) => newestFirst.find((m) => !isAutomatedOrBroadcast(m));
 

@@ -61,7 +61,7 @@ export const TOOLS = [
       type: "object",
       properties: {
         text: { type: "string" },
-        topic: { type: "string", enum: ["profile", "banter", "authorship"], description: "Use only for profile doubts, jokes about the replies, or a sincere question about who wrote them. Sends one text without a photo or offer." },
+        topic: { type: "string", enum: ["profile", "banter", "authorship"], description: "Use only for doubts whether the profile, photos or Andrea are real or AI (profile), jokes about the replies (banter), or a sincere question whether you are AI or a bot or who writes (authorship: nothing is sent, the chat goes to the owner). Profile and banter send one text without a photo or offer." },
       },
       required: ["text"],
       additionalProperties: false,
@@ -72,7 +72,7 @@ export const TOOLS = [
     description: "Send nothing, stop the bot for this chat and leave it unread so a person replies. Only for the hand_over cases in your rules.",
     inputSchema: {
       type: "object",
-      properties: { reason: { type: "string", enum: ["complaint", "payment", "business", "safety", "other"] } },
+      properties: { reason: { type: "string", enum: ["complaint", "payment", "business", "safety", "authorship", "other"] } },
       required: ["reason"],
       additionalProperties: false,
     },
@@ -462,6 +462,9 @@ const COSTLY_IDENTITY = [
   /(?<![\p{L}])(?:ona|nju|njoj)\s+(?:ba[sš]\s+)?li[cč]no(?![\p{L}])|(?<![\p{L}])li[cč]no\s+(?:ona|nju)(?![\p{L}])|(?<![\p{L}])ba[sš]\s+nju(?![\p{L}])/iu,
   // "ne želim da trošiš pare računajući na to", "don't spend your money"
   /(?<![\p{L}])(?:ne [zž]elim da|nemoj(?:\s+da)?|ne treba da)\s+(?:tro[sš]i\p{L}*|potro[sš]i\p{L}*|baca\p{L}*)\s+(?:pare|novac|novce|lovu)(?![\p{L}])/iu,
+  // 28 Dec 2026: "i can't go into how the replies here are written, so please don't take this as a no"
+  /\bhow (?:the |these |my |your )?(?:repl(?:y|ies)|messages|answers|texts)(?: here| you get)? (?:are|get|is) (?:written|made|typed|produced|sent)\b/i,
+  /\btake (?:this|that|it) as a (?:no|yes)\b/i,
   /\b(?:don['’]?t|do not|wouldn['’]?t)(?: want you to)? (?:spend|waste)(?:ing)? (?:your |any |more )?money\b/i,
   // "ako se osjećaš prevareno, javi se na help.fanvue.com"
   /(?<![\p{L}])os(?:j)?e[cć]a[sš]\s+(?:se\s+)?prevaren\p{L}*|\b(?:feel|felt|feeling) (?:cheated|scammed|tricked|deceived)\b|help\.fanvue\.com/iu,
@@ -482,7 +485,7 @@ export const wentAround = (newestFirst, fanUuid, hisWords) => {
   const asked = at < 0 ? -1 : recent.findIndex((m, i) => i > at && m.sender?.uuid !== fanUuid && isQuestion(m.text));
   return asked > 0 && recent.slice(asked + 1).some((m) => m.sender?.uuid === fanUuid);
 };
-const AUTHORSHIP_REPLY = 'Use send_reply in his language. Match a joke with fresh banter. If he sincerely asks who is replying, whether the replies are AI, or asks again, reassure him that this is Andrea’s real profile in fresh words and pick up his topic. Set topic "authorship".';
+const TYPING_CLAIM_REPLY = 'Not sent: never claim that a person typed it. Rewrite without that claim. If he sincerely asks whether you are AI or a bot, or who is writing, call hand_over with reason "authorship" instead.';
 const FIRST_REPLY_NO_PHOTO =
   "Not sent: this is your first reply to him. A photo as the first answer reads like a bot. Answer what he wrote with send_reply, " +
   "in your own words, like a person texting back; no photo, no price. The first photo comes later, where it fits the chat.";
@@ -802,10 +805,8 @@ export class JobTools {
         return this.#exclusive("You already replied.", () => this.#sendReply(String(args.text ?? ""), args.topic), () => this.replied);
       case "hand_over": {
         const reason = String(args.reason ?? "");
-        if (reason === "authorship") {
-          await this.#toRealna();
-          return refuse(AUTHORSHIP_REPLY);
-        }
+        // Owner, 28 Dec 2026: a sincere question about who writes is hers: nothing is sent and the replier stops for him.
+        if (reason === "authorship" && !this.research) return this.#ownerTakesOver();
         // Review, 30 Nov 2026: a lonely $0 fan wrote "Beboooo🥺" and the model handed him over as "other"; he waited unanswered.
         // Owner, 9 Nov 2026: hand over only for a refund or chargeback, business, a legal or threatening matter, or harm to self or others.
         if (reason === "other") {
@@ -1346,8 +1347,10 @@ export class JobTools {
       return refuse("The chat changed. Do not reply. Stop here.");
     }
 
-    if (!this.research && (claimsTyping(reply) || (topic === "authorship" && DENIES_AUTOMATION.test(reply)))) return refuse(AUTHORSHIP_REPLY);
-    if (!this.research && (topic === "authorship" || topic === "profile")) await this.#toRealna();
+    // Owner, 28 Dec 2026: an answer about who writes, or a draft denying it is a bot, is not sent: the chat is hers.
+    if (!this.research && (topic === "authorship" || DENIES_AUTOMATION.test(reply))) return this.#ownerTakesOver();
+    if (!this.research && claimsTyping(reply)) return refuse(TYPING_CLAIM_REPLY);
+    if (!this.research && topic === "profile") await this.#toRealna();
     let text = finalText(reply);
     if (!text) return refuse("Refused: no links, no mention of AI, and at most 600 characters. Rewrite it without those.");
 
