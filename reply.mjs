@@ -9,7 +9,7 @@ import { classifyPhoto, fanPhotoMessages } from "./fan/vision.mjs";
 import { startToolServer } from "./fan/mcp.mjs";
 import { translateHis, addEnglish, withEnglish } from "./fan/translate.mjs";
 import { JobTools, RESEARCH_TOOLS, toolsFor, conversationHot, oldChat, pacedTime } from "./fan/tools.mjs";
-import { postBuyRetry, saysCannotBuy, saysWontPay } from "./fan/sales.mjs";
+import { postBuyRetry, rescueDue, salesHistory, saysCannotBuy, saysWontPay } from "./fan/sales.mjs";
 import { thanksText, THANKS_RE } from "./fan/thanks.mjs";
 
 const { JOB_ID, WORKER_URL, JOB_SECRET } = process.env;
@@ -276,7 +276,12 @@ if (jobRes.status === 404) {
     if (isUsa)
       agent.prompt = `${agent.prompt}\n\nHe is on your English list: write to him in English, also if earlier messages or automations to him were in Serbian, unless he himself writes to you in another language.`;
     // Owner, 7 Dec 2026 ("it's ok that we tried bigger price but we should have tried again"): he bought, the bigger offer after it stayed locked.
-    const retryOffer = (followUp || reengage) && hasWritten && !job.noSale && !job.noOffers ? postBuyRetry(messages, fanUuid, Date.now()) : null;
+    // Owner, 28 Dec 2026: a buyer who leaves the next offer locked and goes quiet gets a free tease before any cheaper lock.
+    const bought = (followUp || reengage) && hasWritten && !job.noSale && !job.noOffers ? salesHistory(messages, fanUuid, Date.now(), job.rules ?? {}) : null;
+    const teaseBuyer = !!bought && rescueDue(bought);
+    if (teaseBuyer)
+      agent.prompt = `${agent.prompt}\n\nHe bought from you, left your newest offer locked and went quiet. This message is one free photo or selfie as a tease (send_photo kind free or send_selfie) with a few playful words in his language as the caption, so he stays. Never a paid one here, and no word about the locked one.`;
+    const retryOffer = !teaseBuyer && (followUp || reengage) && hasWritten && !job.noSale && !job.noOffers ? postBuyRetry(messages, fanUuid, Date.now()) : null;
     if (retryOffer)
       agent.prompt = `${agent.prompt}\n\nHe bought your $${retryOffer.boughtUsd} offer, and the $${retryOffer.lockedUsd} one you sent after it is still locked. Trying a bigger step was right; now try again, easier: one warm line in his language that picks up the chat, and one paid single (send_photo kind paid) priced below $${retryOffer.lockedUsd}, near the $${retryOffer.boughtUsd} he paid, with that line as its caption. Never mention the locked one or the price difference. This is the only photo in this message.`;
     if (quietFollowUp)
@@ -311,7 +316,7 @@ if (jobRes.status === 404) {
       followUp: followUp || reengage || (!!engaged && !hasWritten), // no photos in these...
       retryOffer, // ...except one easier paid single after a buy and a bigger offer left locked (owner, 7 Dec 2026)
       // 5 Dec 2026: a silent joiner's touches 1 and 2 are text only (0 of 43 photo openers were answered); the photo is touch 3.
-      freeHook: ((reengage || !!engaged) && !hasWritten && !(job.touch >= 1 && job.touch < 3)) || (reengage && !!backAt) || quietFollowUp, // ...except one free photo or selfie as the hook for a fan who never wrote, just came back (owner, 28 Nov 2026) or wrote once or twice and went quiet (fv-17 check)
+      freeHook: ((reengage || !!engaged) && !hasWritten && !(job.touch >= 1 && job.touch < 3)) || (reengage && !!backAt) || quietFollowUp || teaseBuyer, // ...except one free photo or selfie as the hook for a fan who never wrote, just came back (owner, 28 Nov 2026) or wrote once or twice and went quiet (fv-17 check)
       thanks,
       tipGift: thanks && !job.tip?.purchase, // a tip, not a purchase: the thank-you may carry free photos (owner, 19 Nov 2026; free stock only since 28 Nov)
       noSale: !!job.noSale,

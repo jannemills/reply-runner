@@ -96,6 +96,7 @@ export const TOOLS = [
         nude: { type: "boolean", description: "True only if the chat already promised him a nude." },
         wants: { type: "array", maxItems: 3, items: { type: "string" }, description: "What he asked to see, as one to three plain English keywords (for example \"ass\", \"breasts\", \"face\", \"wet\", \"lingerie\", \"legs\", \"kitchen\"). Leave out when he asked for nothing specific." },
         his_ask: { type: "string", description: "Only for kind paid to a fan who never paid (above all a newcomer in his first day): if he asked to see you, said yes to your tease, got hot or showed he means to pay or unlock, in words the system missed, copy those exact words of his here. Leave out when he is only chatting." },
+        his_seen: { type: "string", description: "Only for kind free to a fan who has bought: when he says he has already seen this, that the photo he just got or paid for is like one he had, or that it shows nothing new, copy those exact words of his here. A different free photo then goes out as your make-good, also right after a purchase: do it in this reply, before anything priced, with a short playful caption in his language (like \"and what about this one?\"). Never argue that it was different. Once per purchase." },
       },
       required: ["kind", "text"],
       additionalProperties: false,
@@ -415,7 +416,7 @@ const GET_TO_KNOW =
 export const FREE_BEFORE_PAID = 3;
 // Advice, never a hold (owner, 28 Dec 2026: "it shouldn't be strict - the model should know when to do what to make the sell").
 const RESCUE_FREE =
-  "He bought from you before and left your last offers locked. You decide what gets the next sale: a free photo with a playful tease often brings him back " +
+  "He bought from you before and left your newest offer locked. You decide what gets the next sale: a free photo with a playful tease often brings him back " +
   "(send_photo kind free goes out now), or keep teasing in words, or, if he is asking or hot, offer something different from what he left locked.";
 // Owner, 28 Dec 2026: "three free photos are not strict limits, they are just standard but there are exceptions because our most
 // important goal is SELLING". So this is said once per reply and the model judges; heat skips it altogether.
@@ -1240,7 +1241,7 @@ export class JobTools {
       const h0 = await this.#history(now0).catch(() => null);
       if (h0 && !asksForPhoto(his0) && !raisesPaying(his0) && (await this.#rescueOpen())) return `<before_you_write>\n${RESCUE_FREE}\n</before_you_write>`;
       if (h0 && freeWarmed(h0) && !saysBusy(his0) && !saysGoodbye(his0) && !saysCannotPay(his0))
-        return "<before_you_write>\nHe left your last offers locked and has answered your free photo. The sale is open again: you decide whether this is the moment for a different paid photo and at what price, or whether one more tease gets you a better one.\n</before_you_write>";
+        return "<before_you_write>\nHe left your offer locked and has answered your free photo. The sale is open again: you decide whether this is the moment for a different paid photo and at what price, or whether one more tease gets you a better one.\n</before_you_write>";
       if (h0 && unopenedLately(h0, this.now()) && !asksForPhoto(his0) && !raisesPaying(his0) && !acceptsHerTease(now0, this.fanUuid)) {
         const mins = Math.max(1, Math.round((this.now() - h0.offers[0].at) / 60_000));
         return `<before_you_write>\nYour last paid offer ($${h0.offers[0].usd}, ${mins} min ago) is still unopened and he has not asked for another. No new lock on top of it and no word about it: this reply is you, engaging him (his topic, a piece of you, a tease, real interest in him). The next offer is earned that way; it goes out when he asks to see more or a new moment is really there.\n</before_you_write>`;
@@ -2349,6 +2350,8 @@ export class JobTools {
     const insights = await api.getFanInsights(fanUuid).catch(() => null);
     history.priceAnchorUsd = priceAnchorUsd(insights);
     const firstBuyer = isFirstBuyer(insights, history, this.vip);
+    // One make-good per purchase: not when a free photo already went to him after the last thing he bought.
+    history.seenComplaint = kind === "free" && (this.vip || history.bought > 0) && !(history.lastFreeAt > history.lastBoughtAt) && (await this.#quotesHisAsk(args.his_seen));
     const wants = cleanWants(args.wants);
     // Owner, 29 Nov 2026: a paid photo is picked first and priced after; the call with the price sends the photo it was shown.
     const want = JSON.stringify({ nude: args.nude === true, wants });
