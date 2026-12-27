@@ -163,9 +163,9 @@ export async function runAgent(args) {
 }
 
 async function runAgentOnce({ model, system, prompt, toolNames, mcpUrl, mcpKey }) {
-  // Owner, 9 Dec 2026: reply in 0-30 s, never late. High effort took 20-45 s before the first send, so every reply runs low
-  // (supersedes the 6 Dec high effort).
-  const effort = "low";
+  // Owner, 28 Dec 2026: every reply model runs at high effort (supersedes the 9 Dec low). Replies take longer to go out.
+  // The safety filter and image description keep the low default.
+  const effort = "high";
   const result = await runClaude({
     model, system, prompt, effort,
     mcpServers: { chat: { type: "http", url: mcpUrl, headers: { "x-tool-key": mcpKey } } },
