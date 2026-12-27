@@ -3,6 +3,7 @@
 // Never print the job, the chat or Claude's output: this log is public.
 import { createApi } from "./fan/api.mjs";
 import { FALLBACK, runAgent, runFilter } from "./fan/claude.mjs";
+import { createDraftReview } from "./fan/authorship.mjs";
 import { answeredSince, cameBackAt, freePhotoSince, herLastTypedAt, formatChat, isHandedOver, ownerHoldAt, withoutOwnerHold, justJoined, lowSignalKind, needsReply, newCreatorMessages, newFanMessages, newestPersonal, reactedTo, researchNeedsReply, splitNotes, stillNewest, unansweredRuns, quietStarter, isIcebreaker, isEarlyChat, FAST_MODEL, styleRut, followerOnly, asksIfAI, withOwnerHold, belgradeNow } from "./fan/chat.mjs";
 import { classifyPhoto, fanPhotoMessages } from "./fan/vision.mjs";
 import { startToolServer } from "./fan/mcp.mjs";
@@ -321,6 +322,7 @@ if (jobRes.status === 404) {
       trimChat: !!job.trimChat,
       sendAt: followUp || early ? undefined : job.sendAt, // owner, 9 Dec 2026: the first 10 replies are never held
       identityReply: agent.identityReply,
+      reviewDraft: createDraftReview(job.filter.model, newFanMessages(messages, fanUuid, { original: true })),
       rules: job.rules,
       usaListUuid: job.usaListUuid,
       ignoreListUuid: job.ignoreListUuid,

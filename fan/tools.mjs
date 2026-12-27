@@ -436,38 +436,48 @@ const LOSS_NO_LOCK =
 const GOODBYE_NO_LOCK =
   "Not sent: his last message is a goodbye or good night, and a lock is not an answer to it. Send one short warm goodbye with send_reply; no photo, no price.";
 // Check the words the fan would receive, regardless of the topic chosen by the model.
-const AUTOMATED_AUTHOR = String.raw`(?:a\.?\s*i\.?|artificial intelligence|(?:chat\s*)?bot|robot|software|(?:computer\s+)?program|language model|llm|chatgpt)`;
-const AUTHOR_ACTION = String.raw`(?:repl(?:y|ies|ied|ying)|respond(?:s|ed|ing)?|answer(?:s|ed|ing)?|writ(?:e|es|ing|ten)|wrote|typ(?:e|es|ed|ing)|text(?:s|ed|ing)?|send(?:s|ing)?|sent|generat(?:e|es|ed|ing)|compos(?:e|es|ed|ing))`;
-const CHAT_WORD = String.raw`(?:chat|messages?|repl(?:y|ies)|responses?|answers?|texts?)`;
+const AUTOMATED_AUTHOR = String.raw`(?:a\.?\s*i\.?(?:\s+(?:model|assistant|system))?|artificial intelligence|(?:chat\s*)?bot|robot|software|computer(?:\s+program)?|program|machine|algorithm|script|automated system|virtual (?:assistant|version)|digital persona|language model|llm|chatgpt)`;
+const AUTHOR_ACTION = String.raw`(?:repl(?:y|ies|ied|ying)|respond(?:s|ed|ing)?|answer(?:s|ed|ing)?|writ(?:e|es|ing|ten)|wrote|typ(?:e|es|ed|ing)|text(?:s|ed|ing)?|send(?:s|ing)?|sent|generat(?:e|es|ed|ing)|compos(?:e|es|ed|ing)|draft(?:s|ed|ing)?|produc(?:e|es|ed|ing))`;
+const CHAT_WORD = String.raw`(?:chat|inbox|conversation|messages?|repl(?:y|ies)|responses?|answers?|texts?)`;
 const AUTOMATION_AUTHORSHIP = [
   // The automated author acts, or the message credits one (including "sent by" and "powered by").
-  new RegExp(String.raw`(?<!\p{L})${AUTOMATED_AUTHOR}\s+(?:(?:is|are|was|were|has|have|been|can|will|does|actually|just|usually|currently|really|helps?(?:\s+me)?(?:\s+to)?|the one)\s+)*${AUTHOR_ACTION}(?!\p{L})`, "iu"),
-  new RegExp(String.raw`\b(?:written|typed|sent|generated|composed|answered|produced|powered)\s+(?:for you\s+)?(?:by|using|via|with)\s+(?:(?:an?|the)\s+)?${AUTOMATED_AUTHOR}(?!\p{L})`, "iu"),
+  new RegExp(String.raw`(?<!\p{L})${AUTOMATED_AUTHOR}\s+(?:(?:is|are|was|were|has|have|been|can|will|does|actually|just|usually|currently|really|handles?|does the|helps?(?:\s+me)?(?:\s+to)?|the one)\s+)*${AUTHOR_ACTION}(?!\p{L})`, "iu"),
+  new RegExp(String.raw`\b(?:written|typed|sent|generated|composed|answered|produced|powered|drafted)\s+(?:for you\s+)?(?:by|using|via|with(?: the help of)?)\s+(?:(?:an?|the)\s+)?${AUTOMATED_AUTHOR}(?!\p{L})`, "iu"),
   new RegExp(String.raw`\b${CHAT_WORD}\s+(?:(?:here|you get)\s+)?(?:(?:is|are|was|were|comes?|came)\s+)?(?:from\s+(?:(?:an?|the)\s+)?${AUTOMATED_AUTHOR}(?!\p{L})|${AUTOMATED_AUTHOR}[-\s]+(?:generated|written|powered)\b|automated\b)`, "iu"),
   new RegExp(String.raw`(?<!\p{L})${AUTOMATED_AUTHOR}(?:[-\s]+(?:generated|written|powered)|\s+(?:handles?|runs?|manages?|is behind))\s+(?:(?:my|the|this|these|our|your)\s+)?${CHAT_WORD}\b`, "iu"),
   new RegExp(String.raw`\b(?:i|we)\s+(?:use|rely on)\s+(?:(?:an?|the)\s+)?${AUTOMATED_AUTHOR}\s+to\s+${AUTHOR_ACTION}(?!\p{L})`, "iu"),
   new RegExp(String.raw`\b${CHAT_WORD}\s+(?:(?:is|are|was|were)\s+(?:handled|run|managed)\s+by|uses?)\s+(?:(?:an?|the)\s+)?${AUTOMATED_AUTHOR}(?!\p{L})`, "iu"),
   // Self-identification ("I'm a bot") and naming the person the fan is chatting with.
   new RegExp(String.raw`\b(?:i\s*['’]m|i am|you(?:['’]re| are)\s+(?:talking|chatting|texting|speaking)\s+(?:to|with))\s+(?:(?:just|actually|really|only|an?|the)\s+)*(?:${AUTOMATED_AUTHOR}|automated)(?!\p{L})`, "iu"),
-  /\b(?:it['’]s|it is|this is)\s+(?:(?:just|actually|really|only|an?|the)\s+)*(?:(?:chat\s*)?bot|robot|automated)\b/iu,
+  /\b(?:it['’]s|it is|this is)\s+(?:(?:just|actually|really|only|an?|the)\s+)*(?:(?:chat\s*)?bot|robot|machine|software|automated)\b/iu,
+  new RegExp(String.raw`(?<!\p{L})${AUTOMATED_AUTHOR}\s+help(?:s|ing)?\s+with\s+(?:the\s+)?(?:writing|typing|replies|messages)\b`, "iu"),
+  new RegExp(String.raw`(?<!\p{L})${AUTOMATED_AUTHOR}\s+(?:(?:is\s+)?doing|does)\s+the talking\b`, "iu"),
+  /\b(?:this|the|my) (?:chat|inbox|conversation) (?:runs?|is running) on autopilot\b|\b(?:a|the) system takes care of what gets (?:written|sent|posted)\b|\b(?:there(?:['’]s| is) )?(?:nobody|no one) (?:is )?(?:at|behind) the keyboard\b/i,
   // Common Serbian, Croatian and Bosnian forms, in both word orders.
-  /(?<!\p{L})(?:ai|bot|robot|softver|program|kompjuter|ve[sš]ta[cč]ka inteligencija|vje[sš]ta[cč]ka inteligencija)(?:\s+(?:ti|vam|ovde|ovdje|sada|sad|je|tebi)){0,3}\s+(?:pi[sš]e|kuca|sastavlja|odgovara|[sš]alje|napisao|pisao|sastavio)(?!\p{L})/iu,
-  /(?<!\p{L})(?:pi[sš]e|kuca|sastavlja|odgovara|[sš]alje|napisao|pisao|sastavio|sam)(?:\s+(?:ti|vam|ovde|ovdje|sada|sad|je|tebi|ja|samo)){0,3}\s+(?:ai|bot|robot|softver|program|kompjuter|ve[sš]ta[cč]ka inteligencija|vje[sš]ta[cč]ka inteligencija)(?!\p{L})|(?<!\p{L})(?:ai|bot|robot|softver)\s+sam(?!\p{L})/iu,
+  /(?<!\p{L})(?:ai|bot|robot|softver|program|kompjuter|ma[sš]ina|ve[sš]ta[cč]ka inteligencija|vje[sš]ta[cč]ka inteligencija)(?:\s+(?:ti|vam|ovde|ovdje|sada|sad|je|tebi)){0,3}\s+(?:pi[sš]e|kuca|sastavlja|odgovara|[sš]alje|napisao|pisao|sastavio)(?!\p{L})/iu,
+  /(?<!\p{L})(?:pi[sš]e|kuca|sastavlja|odgovara|[sš]alje|napisao|pisao|sastavio|sam)(?:\s+(?:ti|vam|ovde|ovdje|sada|sad|je|tebi|ja|samo)){0,3}\s+(?:ai|bot|robot|softver|program|kompjuter|ma[sš]ina|ve[sš]ta[cč]ka inteligencija|vje[sš]ta[cč]ka inteligencija)(?!\p{L})|(?<!\p{L})(?:ai|bot|robot|softver|ma[sš]ina)\s+sam(?!\p{L})/iu,
   // Direct statements in other languages already handled by the AI-question detector.
   /(?<!\p{L})(?:бот|ии|нейросеть|программа)\s+(?:(?:тебе|вам|тут|здесь)\s+)?(?:пишет|отвечает)(?!\p{L})|(?<!\p{L})(?:пишет|отвечает|я)\s+(?:(?:тебе|вам)\s+)?(?:бот|ии|нейросеть|программа)(?!\p{L})/iu,
   /\b(?:ki|bot|software)\s+(?:antwortet|schreibt)\b|\bich bin (?:nur |ein[e]? )*(?:ki|bot|software)\b|\b(?:ia|bot|software|programa)\s+(?:te\s+)?(?:responde|contesta|escribe)\b|\bsoy\s+(?:(?:solo|una?)\s+)*(?:ia|bot|software)\b/iu,
+  /(?<!\p{L})(?:m[áa]quina|bot|programa|software)\s+(?:te\s+)?(?:(?:est[áa]|sigue)\s+)?(?:responde|contesta|escribe|respondiendo|contestando|escribiendo)(?!\p{L})/iu,
+  /(?<!\p{L})(?:logiciel|bot|robot|machine|ia)\s+(?:te\s+|vous\s+)?(?:[ée]crit|r[ée]pond|envoie)(?!\p{L})/iu,
+  /(?<!\p{L})(?:бот|робот|машина|софтвер|програма)\s+(?:(?:ти|ви|ги|овде)\s+){0,3}(?:одговара|пишува|праќа|пише)(?!\p{L})/iu,
 ];
 const EXPLAINS_AUTHORSHIP =
   /\b(?:softver|program|kompjuter)\s+(?:pi[sš]e|kuca|sastavlja|odgovara)\b|\b(?:ovo|to)\s+je\s+softver\b|\b(?:pi[sš]e|kuca|sastavlja|odgovara|napisao|pisao|sastavio)\s+(?:je\s+)?(?:(?:kompjuterski|ra[cč]unarski)\s+)?(?:softver|program|kompjuter)\b|\b(?:written|sent) by (?:a )?(?:program|software)\b|\b(?:program|software) (?:is )?(?:writ(?:es|ing)|answer(?:s|ing)|send(?:s|ing))\b|\b(?:poruke|odgovori)\b[^.!?\n]{0,28}\bu moje ime\b|\b(?:replies|messages)\b[^.!?\n]{0,45}\bon my behalf\b/i;
 const MENTIONS_AUTOMATED_REPLY =
   /\bautomat(?:ed|ic) (?:reply|replies|answers?|messages?)\b|\b(?:reply|replies|answers?|messages?) (?:is|are|was|were) automat(?:ed|ic)\b|\b(?:sent|written|generated) automatically\b|\bautomatically (?:sent|written|generated)\b|\bautomatsk[ei] (?:poruk[ae]|odgovor[ei]?)\b|\b(?:poruke|odgovor[ei]?)\s+(?:(?:se|su|je|pi[sš]u|[sš]alju|sastavljaju|idu)\s+){0,3}automatsk[ei]\b/i;
-const DENIES_AUTOMATION = /\b(?:not (?:a |an )?(?:bot|robot|automated)|no bots? here|(?:nisam|nema|nije) (?:bot|robot|automatski))\b/i;
+const DENIES_AUTOMATION = /\b(?:not (?:(?:an?|the) )?(?:bot|robot|machine|automated)|no bots? here|no automation (?:here|involved)|(?:nisam|nema|nije) (?:bot|robot|automatski))\b/i;
 // Owner, 27 Dec 2026 (24 h review: four chats ended on such lines, three with buyers): a draft that starts explaining who writes
 // the messages, or says something else that costs the sale, is not rewritten and not sent. The chat stops for that fan, he goes
 // to the list "realna" and the owner answers him herself. The lines below are the ones that went out on 25-26 Dec.
 const COSTLY_IDENTITY = [
   EXPLAINS_AUTHORSHIP,
   MENTIONS_AUTOMATED_REPLY,
+  DENIES_AUTOMATION,
+  /\b(?:i (?:can['’]t|cannot|won['’]t) discuss how (?:this|the) (?:chat|inbox) works|you (?:won['’]t|can['’]t|cannot) get andrea directly|ask someone else if you want andrea)\b/i,
+  /\b(?:some(?:one|body) else handles? (?:her|these|the) (?:messages|replies|inbox)|manage the inbox for her)\b/i,
+  /\b(?:save your money|isn['’]t worth paying here|(?:you should|you['’]d be better off) (?:cancel(?:ling)? your subscription|unsubscrib(?:e|ing)|talk to someone real instead)|want a refund[, ]+contact support)\b/i,
   // "o tome ko piše odgovore ovdje ne mogu pričati", "who writes the replies"
   /(?<![\p{L}])ko\s+(?:ti\s+)?(?:pi[sš]e|kuca|odgovara|[sš]alje)\s+(?:ove\s+|te\s+|ti\s+)?(?:odgovore|poruke|ovd?je|ovo)(?![\p{L}])/iu,
   /\bwho(?:['’]s| is)? (?:writ(?:es|ing)|typ(?:es|ing)|answer(?:s|ing)|repl(?:ies|ying)|send(?:s|ing)) (?:the |these |this |your |my )?(?:repl(?:y|ies)|messages?|answers?|here|this|to you)\b/i,
@@ -497,8 +507,8 @@ const COSTLY_IDENTITY = [
 /** A draft that hands the chat to Andrea instead of going out. */
 export const costlyIdentityLine = (text) => {
   const draft = String(text ?? "");
-  const normalized = draft.normalize("NFKC").replace(/\s+/gu, " ");
-  return AUTOMATION_AUTHORSHIP.some((pattern) => pattern.test(normalized)) || COSTLY_IDENTITY.some((pattern) => pattern.test(draft));
+  const normalized = draft.normalize("NFKC").replace(/\p{Cf}/gu, "").replace(/\s+/gu, " ");
+  return AUTOMATION_AUTHORSHIP.some((pattern) => pattern.test(normalized)) || COSTLY_IDENTITY.some((pattern) => pattern.test(normalized));
 };
 const OWNER_TAKES_OVER = "Not sent. This chat is with the owner now: she answers him herself. Do not reply, do not send anything else. Stop here.";
 const GO_AROUND_FIRST =
@@ -629,7 +639,7 @@ export const discountClaim = (text) =>
  * left another waiting two days. A line that promises to send something later is refused when nothing went out in this reply.
  */
 export const claimsTyping = (text) =>
-  /\bsono io che (?:ti )?(?:risp|scriv)\w*|\bit['’]?s (?:really |actually )?me (?:who(?:['’]s| is) )?(?:answering|typing|writing|replying|texting)\b|\b(?:i(?:['’]m| am)|we(?:['’]re| are)) (?:the ones? )?(?:typing|writing|answering|replying)(?: (?:this|these|it|to you))?(?: myself| ourselves| personally)?\b|\bi (?:type|write|answer) (?:everything|every message|all (?:of )?(?:it|them|my messages)|them|it) myself\b|(?<![\p{L}])(?:ja|mi) (?:ti )?(?:li[cč]no |sama )?(?:pi[sš]em(?:o)?|odgovaram(?:o)?|kucam(?:o)?)(?![\p{L}])|(?<![\p{L}])sama (?:ti )?(?:pi[sš]em|odgovaram|kucam)(?![\p{L}])|\bich (?:schreibe|antworte|tippe) (?:dir )?(?:selbst|pers[oö]nlich)\b|\bsoy yo (?:quien|la que) (?:te )?(?:escribe|responde|contesta)\b/iu.test(String(text ?? ""));
+  /\bi personally (?:type|typed|wrote|write|answer|answered|sent)\b|\bi(?:['’]m| am) (?:the one )?(?:at|behind) the keyboard\b|\bsono io che (?:ti )?(?:risp|scriv)\w*|\bit['’]?s (?:really |actually )?me (?:who(?:['’]s| is) )?(?:answering|typing|writing|replying|texting)\b|\b(?:i(?:['’]m| am)|we(?:['’]re| are)) (?:the ones? )?(?:typing|writing|answering|replying)(?: (?:this|these|it|to you))?(?: myself| ourselves| personally)?\b|\bi (?:type|write|answer) (?:everything|every message|all (?:of )?(?:it|them|my messages)|them|it) myself\b|(?<![\p{L}])(?:ja|mi) (?:ti )?(?:li[cč]no |sama )?(?:pi[sš]em(?:o)?|odgovaram(?:o)?|kucam(?:o)?)(?![\p{L}])|(?<![\p{L}])sama (?:ti )?(?:pi[sš]em|odgovaram|kucam)(?![\p{L}])|\bich (?:schreibe|antworte|tippe) (?:dir )?(?:selbst|pers[oö]nlich)\b|\bsoy yo (?:quien|la que) (?:te )?(?:escribe|responde|contesta)\b/iu.test(String(text ?? ""));
 
 export const promisesLater = (text) =>
   /\bi(?:'ll|’ll| will| am going to|'m going to|’m going to| gonna)\s+send\s+(?:you|u)\b|\bsend (?:you|u) (?:one|something|it|them) (?:later|tonight|tomorrow|soon|after)\b|(?<![\p{L}])(?:posla[cć]u|poslat [cć]u|[sš]aljem ti (?:posle|poslije|kasnije))(?![\p{L}])|\bich schick(?:e)? dir\b|\bti (?:mando|invio|mander[oò])\b|\bte (?:mando|env[ií]o|mandar[eé])\b|(?<![\p{L}])[iî][tț]i trimit(?![\p{L}])/iu.test(String(text ?? ""));
@@ -779,7 +789,7 @@ export class JobTools {
    * @param {string=} o.ignoreListUuid
    * @param {() => Promise<{ok: boolean, reason?: string}>} o.gate asks the Worker whether sending is still allowed (pause, daily cap)
    */
-  constructor({ api, fanUuid, newestUuid, followUp, retryOffer, freeHook, thanks, tipGift, noSale, noOffers, freePpv, vip, trimChat, research, voice, speakFn, sendAt, rules, usaListUuid, ignoreListUuid, realnaListUuid, unsureListUuid, gate, lines, sleep, now, random, identityReply }) {
+  constructor({ api, fanUuid, newestUuid, followUp, retryOffer, freeHook, thanks, tipGift, noSale, noOffers, freePpv, vip, trimChat, research, voice, speakFn, sendAt, rules, usaListUuid, ignoreListUuid, realnaListUuid, unsureListUuid, gate, lines, sleep, now, random, identityReply, reviewDraft }) {
     // fv-17 check, 28 Nov 2026: the same sentence went to several fans within hours. lines.check(hashes) says whether one of these
     // six-word runs went to any fan in the last 48 h; lines.add(hashes) records a sent reply. Only hashes leave the runner, never text.
     this.lines = lines ?? null;
@@ -810,6 +820,8 @@ export class JobTools {
     this.unsureListUuid = unsureListUuid;
     this.gate = gate;
     this.identityReply = identityReply;
+    this.reviewDraft = reviewDraft;
+    this.reviewedDrafts = new Set();
     this.sleep = sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
     this.now = now ?? (() => Date.now());
     this.random = random ?? Math.random;
@@ -848,7 +860,7 @@ export class JobTools {
         await this.api.putNotes(this.fanUuid, mergeNotes(await this.api.getNotes(this.fanUuid), String(args.text ?? "")));
         return ok("Saved.");
       case "send_reply":
-        return this.#exclusive("You already replied.", () => this.#sendReply(String(args.text ?? ""), args.topic), () => this.replied);
+        return this.#exclusive("You already replied.", args, () => this.#sendReply(String(args.text ?? ""), args.topic), () => this.replied);
       case "hand_over": {
         const reason = String(args.reason ?? "");
         // Owner, 28 Dec 2026: a sincere question about who writes is hers: nothing is sent and the replier stops for him.
@@ -918,30 +930,31 @@ export class JobTools {
       case "send_photo":
         if (await this.#firstReply()) return refuse(FIRST_REPLY_NO_PHOTO);
         if (args.kind !== "paid" && (await this.#freeTooSoon()) && !(await this.#quotesHisAsk(args.his_ask))) return refuse(ENGAGE_FIRST);
-        return this.#exclusive("One photo per reply. Stop here.", () => this.#sendPhoto(args), () => this.photoSent);
+        return this.#exclusive("One photo per reply. Stop here.", args, () => this.#sendPhoto(args), () => this.photoSent);
       case "send_ppv_pack":
         if (await this.#firstReply()) return refuse(FIRST_REPLY_NO_PHOTO);
-        return this.#exclusive("One photo message per reply. Stop here.", () => this.#sendPack(args), () => this.photoSent);
+        return this.#exclusive("One photo message per reply. Stop here.", args, () => this.#sendPack(args), () => this.photoSent);
       case "send_moment_photos":
         if (await this.#firstReply()) return refuse(FIRST_REPLY_NO_PHOTO);
         if (await this.#freeTooSoon()) return refuse(ENGAGE_FIRST);
         return this.#exclusive(
           this.vip ? `At most ${VIP_MOMENT_SETS_PER_REPLY} sets per reply. Stop here.` : "One free photo message from the sets per reply. Stop here.",
+          args,
           () => this.#sendMomentPhotos(args),
           () => this.momentSets >= (this.vip ? VIP_MOMENT_SETS_PER_REPLY : MOMENT_SETS_PER_REPLY),
         );
       case "send_selfie":
         if (await this.#firstReply()) return refuse(FIRST_REPLY_NO_PHOTO);
         if (await this.#freeTooSoon()) return refuse(ENGAGE_FIRST);
-        return this.#exclusive("One photo message per reply. Stop here.", () => this.#sendSelfie(args), () => this.photoSent || this.momentSent);
+        return this.#exclusive("One photo message per reply. Stop here.", args, () => this.#sendSelfie(args), () => this.photoSent || this.momentSent);
       case "send_free_ppv":
         if (await this.#firstReply()) return refuse(FIRST_REPLY_NO_PHOTO);
         if (await this.#freeTooSoon()) return refuse(ENGAGE_FIRST);
-        return this.#exclusive("One photo message per reply. Stop here.", () => this.#sendFreePpv(args), () => this.photoSent || this.momentSent);
+        return this.#exclusive("One photo message per reply. Stop here.", args, () => this.#sendFreePpv(args), () => this.photoSent || this.momentSent);
       case "send_tip_photos":
-        return this.#exclusive("One photo message per reply. Stop here.", () => this.#sendTipPhotos(args), () => this.photoSent || this.momentSent);
+        return this.#exclusive("One photo message per reply. Stop here.", args, () => this.#sendTipPhotos(args), () => this.photoSent || this.momentSent);
       case "send_replacement_photos":
-        return this.#exclusive("One photo message per reply. Stop here.", () => this.#sendReplacementPhotos(args), () => this.photoSent || this.momentSent);
+        return this.#exclusive("One photo message per reply. Stop here.", args, () => this.#sendReplacementPhotos(args), () => this.photoSent || this.momentSent);
       case "ready_for_offer":
         if (this.noSale) return refuse("He is sold nothing after a refund or chargeback. Keep the chat warm and friendly.");
         if (this.noOffers) return refuse("He asked you not to sell to him. No offer; keep the chat warm and personal.");
@@ -1023,10 +1036,25 @@ export class JobTools {
 
   /** Runs one send at a time, and only once: a repeated call (a client retry during the hold) must not send it twice. */
   // 27 Nov 2026: a send called alongside another was refused as "already sent" and the photo or the line was lost. Calls now wait their turn.
-  async #exclusive(message, run, alreadyDone) {
-    const turn = this.#queue.then(() => {
+  async #exclusive(message, { text, topic }, run, alreadyDone) {
+    const turn = this.#queue.then(async () => {
+      if (this.ownerHeld) return refuse(OWNER_TAKES_OVER);
       if (this.answeredReplyQuestion) return refuse("You already answered in one text. Send nothing else this turn.");
-      return alreadyDone() ? refuse(message) : run();
+      if (alreadyDone()) return refuse(message);
+      if (!this.research) {
+        if (isHandedOver(await this.api.getNotes(this.fanUuid), this.now())) return refuse("This chat is with a person. Stop here.");
+        const draft = String(text ?? "");
+        if (topic === "authorship" || costlyIdentityLine(draft)) return this.#ownerTakesOver();
+        if (claimsTyping(draft)) return refuse(TYPING_CLAIM_REPLY);
+        if (this.reviewDraft && draft.trim() && !this.reviewedDrafts.has(draft)) {
+          const approved = await this.reviewDraft(draft).catch(() => undefined);
+          if (approved === false) return this.#ownerTakesOver();
+          if (approved !== true) return refuse("Draft review unavailable. No message was sent. Stop here.");
+          this.reviewedDrafts.add(draft);
+        }
+        if (this.ownerHeld) return refuse(OWNER_TAKES_OVER);
+      }
+      return run();
     });
     this.#queue = turn.catch(() => {});
     return turn;
@@ -1354,12 +1382,13 @@ export class JobTools {
    * too) until she has written to him herself, he goes to "realna" and she is told.
    */
   async #ownerTakesOver() {
+    if (this.ownerHeld) return refuse(OWNER_TAKES_OVER);
+    this.ownerHeld = true;
     const { api, fanUuid } = this;
     await api.putNotes(fanUuid, withOwnerHold(await api.getNotes(fanUuid), belgradeNow(this.now()), this.now()));
     await api.markChatUnread(fanUuid).catch(() => {});
     await this.#toRealna();
-    if (!this.ownerHeld) this.alerts.push({ kind: "needs_person", reason: "realna: answer not sent, yours" });
-    this.ownerHeld = true;
+    this.alerts.push({ kind: "needs_person", reason: "realna: answer not sent, yours" });
     return refuse(OWNER_TAKES_OVER);
   }
 
@@ -1383,7 +1412,6 @@ export class JobTools {
     const { api, fanUuid } = this;
     const replyQuestion = !this.research && ["profile", "banter", "authorship"].includes(topic);
     if (isHandedOver(await api.getNotes(fanUuid), this.now())) return refuse("This chat is with a person. Stop here.");
-    if (!this.research && costlyIdentityLine(reply)) return this.#ownerTakesOver();
     const gate = await this.gate();
     if (!gate.ok) return refuse(gate.reason ?? "Not allowed now. Stop here.");
 
@@ -1400,9 +1428,6 @@ export class JobTools {
       return refuse("The chat changed. Do not reply. Stop here.");
     }
 
-    // Owner, 28 Dec 2026: an answer about who writes, or a draft denying it is a bot, is not sent: the chat is hers.
-    if (!this.research && (topic === "authorship" || DENIES_AUTOMATION.test(reply))) return this.#ownerTakesOver();
-    if (!this.research && claimsTyping(reply)) return refuse(TYPING_CLAIM_REPLY);
     if (!this.research && topic === "profile") await this.#toRealna();
     let text = finalText(reply);
     if (!text) return refuse("Refused: no links, no mention of AI, and at most 600 characters. Rewrite it without those.");
@@ -1750,7 +1775,9 @@ export class JobTools {
 
   /** Sends one message and marks the job replied. The newest message anchors the follow-up; if this read fails there is simply none. */
   async #sendPart(text, verbatim = false) {
-    await this.api.sendText(this.fanUuid, verbatim ? text : withTypo(text));
+    const withVariation = verbatim ? text : withTypo(text);
+    const outgoing = withVariation !== text && (costlyIdentityLine(withVariation) || claimsTyping(withVariation)) ? text : withVariation;
+    await this.api.sendText(this.fanUuid, outgoing);
     this.wordsSent = true; // 3-h review, 5 Dec 2026: a photo answering his question needs words in the same reply
     const newest = (await this.api.fetchMessages(this.fanUuid).catch(() => []))[0];
     this.sentUuid = newest && newest.sender.uuid !== this.fanUuid ? newest.uuid : undefined;
@@ -1845,8 +1872,7 @@ export class JobTools {
     if (isHandedOver(await api.getNotes(fanUuid), this.now())) return refuse("This chat is with a person. Stop here.");
     const gate = await this.gate();
     if (!gate.ok) return refuse(gate.reason ?? "Not allowed now. Stop here.");
-    if (!this.research && costlyIdentityLine(args.text)) return this.#ownerTakesOver();
-        const text = finalText(String(args.text ?? ""));
+    const text = finalText(String(args.text ?? ""));
     if (!text || text.length > 200 || text.includes("\n"))
       return refuse("Refused: one short line, at most 200 characters, no links, no mention of AI.");
     if (!this.momentClaimNudged && momentClaim(text)) {
@@ -1929,8 +1955,7 @@ export class JobTools {
     if (isHandedOver(await api.getNotes(fanUuid), this.now())) return refuse("This chat is with a person. Stop here.");
     const gate = await this.gate();
     if (!gate.ok) return refuse(gate.reason ?? "Not allowed now. Stop here.");
-    if (!this.research && costlyIdentityLine(args.text)) return this.#ownerTakesOver();
-        const text = finalText(String(args.text ?? ""));
+    const text = finalText(String(args.text ?? ""));
     if (!text || text.length > 200 || text.includes("\n")) return refuse("Refused: one short line, at most 200 characters, no links, no mention of AI.");
     if (!this.momentClaimNudged && momentClaim(text)) {
       this.momentClaimNudged = true;
@@ -2006,8 +2031,7 @@ export class JobTools {
     if (isHandedOver(await api.getNotes(fanUuid), this.now())) return refuse("This chat is with a person. Stop here.");
     const gate = await this.gate();
     if (!gate.ok) return refuse(gate.reason ?? "Not allowed now. Stop here.");
-    if (!this.research && costlyIdentityLine(args.text)) return this.#ownerTakesOver();
-        const text = finalText(String(args.text ?? ""));
+    const text = finalText(String(args.text ?? ""));
     if (!text || text.length > 200 || text.includes("\n")) return refuse("Refused: one short line, at most 200 characters, no links, no mention of AI.");
     if (/\btips?\b|\$|\bfree\b|besplatn|napojnic/i.test(text)) return refuse("Not sent: the caption names a tip, money or \"free\". Give it a few warm or playful words only and call it again.");
     if (!this.momentClaimNudged && momentClaim(text)) {
@@ -2065,8 +2089,7 @@ export class JobTools {
     if (isHandedOver(await api.getNotes(fanUuid), this.now())) return refuse("This chat is with a person. Stop here.");
     const gate = await this.gate();
     if (!gate.ok) return refuse(gate.reason ?? "Not allowed now. Stop here.");
-    if (!this.research && costlyIdentityLine(args.text)) return this.#ownerTakesOver();
-        const text = finalText(String(args.text ?? ""));
+    const text = finalText(String(args.text ?? ""));
     if (!text || text.length > 200 || text.includes("\n")) return refuse("Refused: one short line, at most 200 characters, no links, no mention of AI.");
     const messages = await this.readChat(SALES_HISTORY_MESSAGES);
     if (!this.#anchorOk(messages)) {
@@ -2104,8 +2127,7 @@ export class JobTools {
     if (isHandedOver(await api.getNotes(fanUuid), this.now())) return refuse("This chat is with a person. Stop here.");
     const gate = await this.gate();
     if (!gate.ok) return refuse(gate.reason ?? "Not allowed now. Stop here.");
-    if (!this.research && costlyIdentityLine(args.text)) return this.#ownerTakesOver();
-        const text = finalText(String(args.text ?? ""));
+    const text = finalText(String(args.text ?? ""));
     if (!text || text.length > 200 || text.includes("\n")) return refuse("Refused: one short line, at most 200 characters, no links, no mention of AI.");
     if (!this.momentClaimNudged && momentClaim(text)) {
       this.momentClaimNudged = true;
@@ -2150,8 +2172,7 @@ export class JobTools {
     if (isHandedOver(await api.getNotes(fanUuid), this.now())) return refuse("This chat is with a person. Stop here.");
     const gate = await this.gate();
     if (!gate.ok) return refuse(gate.reason ?? "Not allowed now. Stop here.");
-    if (!this.research && costlyIdentityLine(args.text)) return this.#ownerTakesOver();
-        const text = finalText(String(args.text ?? ""));
+    const text = finalText(String(args.text ?? ""));
     if (!text || text.length > 200 || text.includes("\n"))
       return refuse("Refused: one short line, at most 200 characters, no links, no mention of AI.");
     if (!this.momentClaimNudged && momentClaim(text)) {
@@ -2269,8 +2290,7 @@ export class JobTools {
     if (isHandedOver(await api.getNotes(fanUuid), this.now())) return refuse("This chat is with a person. Stop here.");
     const gate = await this.gate();
     if (!gate.ok) return refuse(gate.reason ?? "Not allowed now. Stop here.");
-    if (!this.research && costlyIdentityLine(args.text)) return this.#ownerTakesOver();
-        const text = finalText(String(args.text ?? ""));
+    const text = finalText(String(args.text ?? ""));
     if (!text || text.length > 200 || text.includes("\n"))
       return refuse("Refused: one short line, at most 200 characters, no links, no mention of AI.");
     if (!this.momentClaimNudged && momentClaim(text)) {

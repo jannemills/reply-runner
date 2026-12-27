@@ -10,6 +10,7 @@ export const isAutomatedOrBroadcast = (m) => m.type === "BROADCAST" || m.type.st
 export const said = (m) => [m.text, m.english].filter(Boolean).join("\n");
 const ASKS_IF_AI = [
   /\b(?:are|r) (?:you|u) (?:(?:really|actually|just|even|real or) )*(?:an? )?(?:a\.?\s?i\b\.?|(?:chat ?)?bot\b|robot\b|automated\b)(?!\s*(?:profile|account|page|photo|picture|pic|video))/i,
+  /\b(?:are|r) (?:you|u) (?:actually |really )?(?:a )?(?:machine|computer|software)(?=\s*(?:[?!.]|$))/i,
   /\bam i (?:talking|chatting|speaking|texting) (?:to|with) (?:an? )?(?:a\.?\s?i\b|(?:chat ?)?bot\b|robot\b|machine\b|computer\b)/i,
   /\byou(?:['’]re| are) (?:an? )?(?:ai|a\.i\.?|bot)\b[^.!\n]{0,20}\?/i,
   /(?<![\p{L}])(?:jesi(?: li)?|da li si|jel si|je ?l['’]? si)(?: ti)? (?:(?:neki|neka|pravi|obi[cč]an) )?(?:ai|bot|robot|ve[sš]ta[cč]ka inteligencija)(?![\p{L}])/iu,
