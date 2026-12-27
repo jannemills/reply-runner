@@ -113,6 +113,11 @@ export function createApi(token, base = process.env.FAN_API_URL || "https://api.
       const body = await (await call(`/chats?filter=subscribers&userUuids=${userUuid}&size=1`)).json();
       return !!body.data?.some((c) => c.user?.uuid === userUuid);
     },
+    /** Owner, 28 Dec 2026: a creator who follows her is a newcomer too (vivid-teamwork-703 got no reply). */
+    async isFollower(userUuid) {
+      const body = await (await call(`/chats?filter=followers&userUuids=${userUuid}&size=1`)).json();
+      return !!body.data?.some((c) => c.user?.uuid === userUuid);
+    },
     /** The custom lists this fan is on (uuids). */
     async fanLists(userUuid) {
       return ((await rowOf(userUuid))?.customLists ?? []).map((l) => l.uuid);
@@ -266,6 +271,7 @@ export function createApi(token, base = process.env.FAN_API_URL || "https://api.
     listSubscriberFans: async () => new Set((await subscriberChats()).map((chat) => chat.user.uuid)),
     /** 23 Dec 2026: creator accounts that subscribe to her. The unanswered lists below leave creators out. */
     listCreatorSubscribers: async () => (await subscriberChats()).filter((chat) => chat.isCreator === true).map((chat) => chat.user.uuid),
+    listCreatorFollowers: async () => (await pages("/chats?filter=followers", 10)).filter((chat) => chat.isCreator === true).map((chat) => chat.user.uuid),
     /**
      * Chats with unread messages or whose newest message is the fan's, with the lists he is on (owner, 15 Nov 2026: every
      * deploy answers all unread chats unless the fan is on "ignore"). A chat the bot read but did not answer still counts.

@@ -116,8 +116,8 @@ if (jobRes.status === 404) {
     const messagesP = api.fetchMessages(fanUuid);
     notes0P.catch(() => {});
     messagesP.catch(() => {});
-    // Owner, 22 Dec 2026: a creator account that subscribes to her is a newcomer and is answered too.
-    if (!job.research && !job.buyer && (await api.isCreator(fanUuid).catch(() => false)) && !(await api.isSubscriber(fanUuid).catch(() => false))) return void (await post("", { done: true, skipped: "creator", creator: true }));
+    // Owner, 22 and 28 Dec 2026: a creator account that subscribes to her or follows her is a newcomer and is answered too.
+    if (!job.research && !job.buyer && (await api.isCreator(fanUuid).catch(() => false)) && !(await api.isSubscriber(fanUuid).catch(() => false)) && !(await api.isFollower(fanUuid).catch(() => false))) return void (await post("", { done: true, skipped: "creator", creator: true }));
     // Owner, 27 Dec 2026: a chat stopped because the bot's answer about who is replying was not sent stays hers until she has
     // typed to him herself after the stop; then the line is removed and the bot answers again.
     const heldAt = job.research ? 0 : ownerHoldAt(await notes0P);
