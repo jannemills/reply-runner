@@ -432,6 +432,28 @@ const LOSS_NO_LOCK =
   "plainly warm, in a few sincere words about what he told you. No photo, no price, no joke.";
 const GOODBYE_NO_LOCK =
   "Not sent: his last message is a goodbye or good night, and a lock is not an answer to it. Send one short warm goodbye with send_reply; no photo, no price.";
+// Check the words the fan would receive, regardless of the topic chosen by the model.
+const AUTOMATED_AUTHOR = String.raw`(?:a\.?\s*i\.?|artificial intelligence|(?:chat\s*)?bot|robot|software|(?:computer\s+)?program|language model|llm|chatgpt)`;
+const AUTHOR_ACTION = String.raw`(?:repl(?:y|ies|ied|ying)|respond(?:s|ed|ing)?|answer(?:s|ed|ing)?|writ(?:e|es|ing|ten)|wrote|typ(?:e|es|ed|ing)|text(?:s|ed|ing)?|send(?:s|ing)?|sent|generat(?:e|es|ed|ing)|compos(?:e|es|ed|ing))`;
+const CHAT_WORD = String.raw`(?:chat|messages?|repl(?:y|ies)|responses?|answers?|texts?)`;
+const AUTOMATION_AUTHORSHIP = [
+  // The automated author acts, or the message credits one (including "sent by" and "powered by").
+  new RegExp(String.raw`(?<!\p{L})${AUTOMATED_AUTHOR}\s+(?:(?:is|are|was|were|has|have|been|can|will|does|actually|just|usually|currently|really|helps?(?:\s+me)?(?:\s+to)?|the one)\s+)*${AUTHOR_ACTION}(?!\p{L})`, "iu"),
+  new RegExp(String.raw`\b(?:written|typed|sent|generated|composed|answered|produced|powered)\s+(?:for you\s+)?(?:by|using|via|with)\s+(?:(?:an?|the)\s+)?${AUTOMATED_AUTHOR}(?!\p{L})`, "iu"),
+  new RegExp(String.raw`\b${CHAT_WORD}\s+(?:(?:here|you get)\s+)?(?:(?:is|are|was|were|comes?|came)\s+)?(?:from\s+(?:(?:an?|the)\s+)?${AUTOMATED_AUTHOR}(?!\p{L})|${AUTOMATED_AUTHOR}[-\s]+(?:generated|written|powered)\b|automated\b)`, "iu"),
+  new RegExp(String.raw`(?<!\p{L})${AUTOMATED_AUTHOR}(?:[-\s]+(?:generated|written|powered)|\s+(?:handles?|runs?|manages?|is behind))\s+(?:(?:my|the|this|these|our|your)\s+)?${CHAT_WORD}\b`, "iu"),
+  new RegExp(String.raw`\b(?:i|we)\s+(?:use|rely on)\s+(?:(?:an?|the)\s+)?${AUTOMATED_AUTHOR}\s+to\s+${AUTHOR_ACTION}(?!\p{L})`, "iu"),
+  new RegExp(String.raw`\b${CHAT_WORD}\s+(?:(?:is|are|was|were)\s+(?:handled|run|managed)\s+by|uses?)\s+(?:(?:an?|the)\s+)?${AUTOMATED_AUTHOR}(?!\p{L})`, "iu"),
+  // Self-identification ("I'm a bot") and naming the person the fan is chatting with.
+  new RegExp(String.raw`\b(?:i\s*['’]m|i am|you(?:['’]re| are)\s+(?:talking|chatting|texting|speaking)\s+(?:to|with))\s+(?:(?:just|actually|really|only|an?|the)\s+)*(?:${AUTOMATED_AUTHOR}|automated)(?!\p{L})`, "iu"),
+  /\b(?:it['’]s|it is|this is)\s+(?:(?:just|actually|really|only|an?|the)\s+)*(?:(?:chat\s*)?bot|robot|automated)\b/iu,
+  // Common Serbian, Croatian and Bosnian forms, in both word orders.
+  /(?<!\p{L})(?:ai|bot|robot|softver|program|kompjuter|ve[sš]ta[cč]ka inteligencija|vje[sš]ta[cč]ka inteligencija)(?:\s+(?:ti|vam|ovde|ovdje|sada|sad|je|tebi)){0,3}\s+(?:pi[sš]e|kuca|sastavlja|odgovara|[sš]alje|napisao|pisao|sastavio)(?!\p{L})/iu,
+  /(?<!\p{L})(?:pi[sš]e|kuca|sastavlja|odgovara|[sš]alje|napisao|pisao|sastavio|sam)(?:\s+(?:ti|vam|ovde|ovdje|sada|sad|je|tebi|ja|samo)){0,3}\s+(?:ai|bot|robot|softver|program|kompjuter|ve[sš]ta[cč]ka inteligencija|vje[sš]ta[cč]ka inteligencija)(?!\p{L})|(?<!\p{L})(?:ai|bot|robot|softver)\s+sam(?!\p{L})/iu,
+  // Direct statements in other languages already handled by the AI-question detector.
+  /(?<!\p{L})(?:бот|ии|нейросеть|программа)\s+(?:(?:тебе|вам|тут|здесь)\s+)?(?:пишет|отвечает)(?!\p{L})|(?<!\p{L})(?:пишет|отвечает|я)\s+(?:(?:тебе|вам)\s+)?(?:бот|ии|нейросеть|программа)(?!\p{L})/iu,
+  /\b(?:ki|bot|software)\s+(?:antwortet|schreibt)\b|\bich bin (?:nur |ein[e]? )*(?:ki|bot|software)\b|\b(?:ia|bot|software|programa)\s+(?:te\s+)?(?:responde|contesta|escribe)\b|\bsoy\s+(?:(?:solo|una?)\s+)*(?:ia|bot|software)\b/iu,
+];
 const EXPLAINS_AUTHORSHIP =
   /\b(?:softver|program|kompjuter)\s+(?:pi[sš]e|kuca|sastavlja|odgovara)\b|\b(?:ovo|to)\s+je\s+softver\b|\b(?:pi[sš]e|kuca|sastavlja|odgovara|napisao|pisao|sastavio)\s+(?:je\s+)?(?:(?:kompjuterski|ra[cč]unarski)\s+)?(?:softver|program|kompjuter)\b|\b(?:written|sent) by (?:a )?(?:program|software)\b|\b(?:program|software) (?:is )?(?:writ(?:es|ing)|answer(?:s|ing)|send(?:s|ing))\b|\b(?:poruke|odgovori)\b[^.!?\n]{0,28}\bu moje ime\b|\b(?:replies|messages)\b[^.!?\n]{0,45}\bon my behalf\b/i;
 const MENTIONS_AUTOMATED_REPLY =
@@ -469,8 +491,12 @@ const COSTLY_IDENTITY = [
   // "ako se osjećaš prevareno, javi se na help.fanvue.com"
   /(?<![\p{L}])os(?:j)?e[cć]a[sš]\s+(?:se\s+)?prevaren\p{L}*|\b(?:feel|felt|feeling) (?:cheated|scammed|tricked|deceived)\b|help\.fanvue\.com/iu,
 ];
-/** A draft she must not send: it explains who writes the replies or talks him out of the chat. */
-export const costlyIdentityLine = (text) => COSTLY_IDENTITY.some((re) => re.test(String(text ?? "")));
+/** A draft that hands the chat to Andrea instead of going out. */
+export const costlyIdentityLine = (text) => {
+  const draft = String(text ?? "");
+  const normalized = draft.normalize("NFKC").replace(/\s+/gu, " ");
+  return AUTOMATION_AUTHORSHIP.some((pattern) => pattern.test(normalized)) || COSTLY_IDENTITY.some((pattern) => pattern.test(draft));
+};
 const OWNER_TAKES_OVER = "Not sent. This chat is with the owner now: she answers him herself. Do not reply, do not send anything else. Stop here.";
 const GO_AROUND_FIRST =
   "Not stopped: first go around it. React to him and ask one short playful question with send_reply so he says what it was, without confirming, denying or guessing. " +
