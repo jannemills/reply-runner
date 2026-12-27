@@ -413,8 +413,10 @@ const GET_TO_KNOW =
 // Owner, 23 Dec 2026 (a lock before any free photo lost newcomers): several free pictures first, to engage. Since 28 Dec 2026 a
 // chat that turns hot skips them and the paid one goes at once.
 export const FREE_BEFORE_PAID = 3;
+// Advice, never a hold (owner, 28 Dec 2026: "it shouldn't be strict - the model should know when to do what to make the sell").
 const RESCUE_FREE =
-  "He bought from you before and left your last two or more offers locked. No new lock now: send him one free photo in this reply (send_photo kind free), with a playful tease from his own words as its line that leaves him wanting the next one. Never mention the locked ones.";
+  "He bought from you before and left your last offers locked. You decide what gets the next sale: a free photo with a playful tease often brings him back " +
+  "(send_photo kind free goes out now), or keep teasing in words, or, if he is asking or hot, offer something different from what he left locked.";
 // Owner, 28 Dec 2026: "three free photos are not strict limits, they are just standard but there are exceptions because our most
 // important goal is SELLING". So this is said once per reply and the model judges; heat skips it altogether.
 const FREE_FIRST =
@@ -1238,7 +1240,7 @@ export class JobTools {
       const h0 = await this.#history(now0).catch(() => null);
       if (h0 && !asksForPhoto(his0) && !raisesPaying(his0) && (await this.#rescueOpen())) return `<before_you_write>\n${RESCUE_FREE}\n</before_you_write>`;
       if (h0 && freeWarmed(h0) && !saysBusy(his0) && !saysGoodbye(his0) && !saysCannotPay(his0))
-        return "<before_you_write>\nHe left your last offers locked, you gave him a free one and he answered it. Now fight for the sale: tease from his own words, and if he is warm, send a different paid photo (send_photo kind paid, no higher than the cheapest one he left locked) with a playful caption. If he is not warm yet, keep him engaged with a tease that makes him want the next one. Never mention the locked ones.\n</before_you_write>";
+        return "<before_you_write>\nHe left your last offers locked and has answered your free photo. The sale is open again: you decide whether this is the moment for a different paid photo and at what price, or whether one more tease gets you a better one.\n</before_you_write>";
       if (h0 && unopenedLately(h0, this.now()) && !asksForPhoto(his0) && !raisesPaying(his0) && !acceptsHerTease(now0, this.fanUuid)) {
         const mins = Math.max(1, Math.round((this.now() - h0.offers[0].at) / 60_000));
         return `<before_you_write>\nYour last paid offer ($${h0.offers[0].usd}, ${mins} min ago) is still unopened and he has not asked for another. No new lock on top of it and no word about it: this reply is you, engaging him (his topic, a piece of you, a tease, real interest in him). The next offer is earned that way; it goes out when he asks to see more or a new moment is really there.\n</before_you_write>`;
@@ -1503,15 +1505,6 @@ export class JobTools {
         );
       }
       this.missedPhotoAsk = true;
-    }
-
-    // Owner, 28 Dec 2026: a buyer with two locked offers gets the free photo, not only words. Once per reply.
-    if (!firstReply && !this.photoSent && !this.photoTried && !this.rescueNudged && !this.followUp && !this.thanks && !this.noSale && !this.noOffers && !this.research) {
-      const his = newFanMessages(latest, fanUuid);
-      if (!raisesPaying(his) && !asksForPhoto(his) && (await this.#rescueOpen())) {
-        this.rescueNudged = true;
-        return refuse(`Not sent yet. ${RESCUE_FREE} If he is sad, busy or leaving, call send_reply again and it goes out.`);
-      }
     }
 
     // Owner, 6 Dec 2026: a hot fan, a newcomer included, is never answered with words only while a paid photo may go out. Once per reply.
