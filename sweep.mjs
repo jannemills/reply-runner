@@ -26,6 +26,9 @@ if (res.status === 404) {
   const lifted = new Set(); // fans taken off "ignore" in this sweep
 
   result.candidates = [];
+  // 28 Dec 2026: creators who follow her are answered like fans. Read first, before the sweep has used up the rate limit.
+  const followers = (await api.listCreatorFollowers?.().catch(() => [])) ?? [];
+  result.creatorFollowers = followers.map((f) => f.uuid);
   // Creators we follow and chat with as a customer (owner, 4 Nov 2026): checked one by one.
   try {
     const found = await api.listCreatorChats().catch(() => new Set());
@@ -123,9 +126,7 @@ if (res.status === 404) {
     // 23 Dec 2026 (a subscribed creator was left unanswered): a creator who subscribes is answered like a newcomer (owner, 22 Dec), but
     // every unanswered list above leaves creators out, so a message the webhook missed was never picked up again.
     const queuedAlready = new Set(result.candidates.map((c) => c.fan));
-    const followers = (await api.listCreatorFollowers?.().catch(() => [])) ?? [];
-    result.creatorFollowers = followers; // 28 Dec 2026: the Worker answers these like fans
-    for (const fan of [...new Set([...((await api.listCreatorSubscribers?.()) ?? []), ...followers])]) {
+    for (const fan of [...new Set([...((await api.listCreatorSubscribers?.()) ?? []), ...followers.filter((f) => f.waiting).map((f) => f.uuid)])]) {
       if (queuedAlready.has(fan) || skip.has(fan) || !inScope(fan)) continue;
       const messages = await api.fetchMessages(fan);
       const newest = newestPersonal(messages);
