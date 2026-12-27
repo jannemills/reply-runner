@@ -271,7 +271,16 @@ export function createApi(token, base = process.env.FAN_API_URL || "https://api.
     listSubscriberFans: async () => new Set((await subscriberChats()).map((chat) => chat.user.uuid)),
     /** 23 Dec 2026: creator accounts that subscribe to her. The unanswered lists below leave creators out. */
     listCreatorSubscribers: async () => (await subscriberChats()).filter((chat) => chat.isCreator === true).map((chat) => chat.user.uuid),
-    listCreatorFollowers: async () => (await pages("/chats?filter=followers", 10)).filter((chat) => chat.isCreator === true).map((chat) => chat.user.uuid),
+    /** Only the 4 newest pages: the whole list is too long to read, and the Worker remembers those seen before. */
+    async listCreatorFollowers() {
+      const chats = [];
+      for (let page = 1; page <= 4; page++) {
+        const body = await (await call(`/chats?filter=followers&size=${PAGE_SIZE}&page=${page}`)).json();
+        chats.push(...body.data);
+        if (!body.pagination?.hasMore) break;
+      }
+      return chats.filter((chat) => chat.isCreator === true).map((chat) => chat.user.uuid);
+    },
     /**
      * Chats with unread messages or whose newest message is the fan's, with the lists he is on (owner, 15 Nov 2026: every
      * deploy answers all unread chats unless the fan is on "ignore"). A chat the bot read but did not answer still counts.

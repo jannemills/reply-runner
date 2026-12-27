@@ -123,7 +123,7 @@ if (res.status === 404) {
     // 23 Dec 2026 (a subscribed creator was left unanswered): a creator who subscribes is answered like a newcomer (owner, 22 Dec), but
     // every unanswered list above leaves creators out, so a message the webhook missed was never picked up again.
     const queuedAlready = new Set(result.candidates.map((c) => c.fan));
-    const followers = (await api.listCreatorFollowers?.()) ?? [];
+    const followers = (await api.listCreatorFollowers?.().catch(() => [])) ?? [];
     result.creatorFollowers = followers; // 28 Dec 2026: the Worker answers these like fans
     for (const fan of [...new Set([...((await api.listCreatorSubscribers?.()) ?? []), ...followers])]) {
       if (queuedAlready.has(fan) || skip.has(fan) || !inScope(fan)) continue;
