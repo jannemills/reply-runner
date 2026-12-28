@@ -87,7 +87,7 @@ export function createApi(token, base = process.env.FAN_API_URL || "https://api.
 
   const fansBy = async (query, maxPages) => new Set((await pages(`/chats?${query}`, maxPages)).map((chat) => chat.user.uuid));
   let subscribers; // one read per job, shared by the two subscriber lists
-  const subscriberChats = () => (subscribers ??= pages("/chats?filter=subscribers", 10));
+  const subscriberChats = () => (subscribers ??= pages("/chats?filter=subscribers", 40));
 
   return {
     /** Runs a send tool with every Fanvue call allowed to wait out 429s until `ms` from now (under the 150 s tool timeout). */
