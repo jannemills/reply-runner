@@ -180,6 +180,17 @@ export const herLastTypedAt = (newestFirst, fanUuid) => {
 };
 
 /**
+ * Owner, 28 Dec 2026: once she has answered a fan on the list "realna" herself, he comes off it. With a stop line: she typed after
+ * the stop. Without one (listed for review only): the newest personal message from her side is one she typed.
+ */
+export function ownerAnswered(notes, newestFirst, fanUuid) {
+  const heldAt = ownerHoldAt(notes);
+  if (heldAt) return herLastTypedAt(newestFirst, fanUuid) > heldAt;
+  const ours = newestFirst.find((m) => !isAutomatedOrBroadcast(m) && m.sender.uuid !== fanUuid);
+  return !!ours && typedByHer(ours);
+}
+
+/**
  * How many separate times she wrote since his last message (personal messages only; parts sent within 10 minutes count
  * once). Chat review, 14 Nov 2026: up to five check-ins in a row went unanswered.
  */

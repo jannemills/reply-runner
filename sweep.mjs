@@ -4,7 +4,7 @@
 // Never print ids or errors: this log is public.
 import { createApi } from "./fan/api.mjs";
 import { readVault } from "./fan/vault.mjs";
-import { ignoreLiftDue, joinedAt, justJoined, needsReply, newestPersonal, researchNeedsReply, withIgnoreLift } from "./fan/chat.mjs";
+import { ignoreLiftDue, joinedAt, justJoined, needsReply, newestPersonal, researchNeedsReply, withIgnoreLift, ownerAnswered, ownerHoldAt, withoutOwnerHold } from "./fan/chat.mjs";
 
 const IGNORE_LIFT_HOURS = 72;
 
@@ -182,6 +182,22 @@ if (res.status === 404) {
     }
   } catch (err) {
     result.error ??= `list sync: ${err.status ?? "failed"}`;
+  }
+
+  // Owner, 28 Dec 2026: a fan on "realna" she has answered herself is given back to the replier and taken off the list, also
+  // when he has not written again.
+  try {
+    if (allFans && ctx.realnaListUuid) {
+      for (const f of allFans.filter((x) => x.lists.includes(ctx.realnaListUuid))) {
+        const messages = await api.fetchMessages(f.uuid);
+        const notes = await api.getNotes(f.uuid);
+        if (!ownerAnswered(notes, messages, f.uuid)) continue;
+        if (ownerHoldAt(notes)) await api.putNotes(f.uuid, withoutOwnerHold(notes));
+        await api.removeFromList(ctx.realnaListUuid, f.uuid);
+      }
+    }
+  } catch (err) {
+    result.error ??= `realna list: ${err.status ?? "failed"}`;
   }
 
   // Owner, 10 Dec 2026: every fan stopped as under 18 is on "ignore", those stopped before this rule too.

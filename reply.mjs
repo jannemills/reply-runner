@@ -4,7 +4,7 @@
 import { createApi } from "./fan/api.mjs";
 import { FALLBACK, runAgent, runFilter } from "./fan/claude.mjs";
 import { CONTINUITY_GUIDANCE, createAuthorshipReview } from "./fan/authorship.mjs";
-import { strangeTested, answeredSince, cameBackAt, freePhotoSince, herLastTypedAt, formatChat, isHandedOver, ownerHoldAt, withoutOwnerHold, justJoined, lowSignalKind, needsReply, newCreatorMessages, newFanMessages, newestPersonal, reactedTo, researchNeedsReply, splitNotes, stillNewest, unansweredRuns, quietStarter, isIcebreaker, isEarlyChat, FAST_MODEL, styleRut, followerOnly, asksIfAI, withOwnerHold, belgradeNow, isAutomatedOrBroadcast } from "./fan/chat.mjs";
+import { strangeTested, answeredSince, cameBackAt, freePhotoSince, herLastTypedAt, ownerAnswered, formatChat, isHandedOver, ownerHoldAt, withoutOwnerHold, justJoined, lowSignalKind, needsReply, newCreatorMessages, newFanMessages, newestPersonal, reactedTo, researchNeedsReply, splitNotes, stillNewest, unansweredRuns, quietStarter, isIcebreaker, isEarlyChat, FAST_MODEL, styleRut, followerOnly, asksIfAI, withOwnerHold, belgradeNow, isAutomatedOrBroadcast } from "./fan/chat.mjs";
 import { classifyPhoto, fanPhotoMessages } from "./fan/vision.mjs";
 import { startToolServer } from "./fan/mcp.mjs";
 import { translateHis, addEnglish, withEnglish } from "./fan/translate.mjs";
@@ -121,11 +121,15 @@ if (jobRes.status === 404) {
     if (!job.research && !job.buyer && (await api.isCreator(fanUuid).catch(() => false)) && !(await api.isSubscriber(fanUuid).catch(() => false)) && !(await api.isFollower(fanUuid).catch(() => false))) return void (await post("", { done: true, skipped: "creator", creator: true }));
     // Owner, 27 Dec 2026: a chat stopped because the bot's answer about who is replying was not sent stays hers until she has
     // typed to him herself after the stop; then the line is removed and the bot answers again.
-    const heldAt = job.research ? 0 : ownerHoldAt(await notes0P);
-    if (heldAt && herLastTypedAt(await messagesP, fanUuid) > heldAt) {
-      const freed = withoutOwnerHold(await notes0P);
-      await api.putNotes(fanUuid, freed);
-      notes0P = Promise.resolve(freed);
+    // Owner, 28 Dec 2026: he also comes off the list "realna" once she has answered him.
+    if (!job.research && ownerAnswered(await notes0P, await messagesP, fanUuid)) {
+      if (ownerHoldAt(await notes0P)) {
+        const freed = withoutOwnerHold(await notes0P);
+        await api.putNotes(fanUuid, freed);
+        notes0P = Promise.resolve(freed);
+      }
+      if (job.realnaListUuid && (await api.fanLists(fanUuid).catch(() => [])).includes(job.realnaListUuid))
+        await api.removeFromList(job.realnaListUuid, fanUuid).catch(() => {});
     }
     handle = (await messagesP).find((m) => m.sender?.uuid === fanUuid)?.sender?.handle;
     // Owner, 28 Dec 2026 ("this should never happen again, we lost a sale"): a stopped chat in which he waits is reported every time.
