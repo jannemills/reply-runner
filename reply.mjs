@@ -124,6 +124,9 @@ if (jobRes.status === 404) {
     messagesP.catch(() => {});
     // Owner, 22 and 28 Dec 2026: a creator account that subscribes to her or follows her is a newcomer and is answered too.
     if (!job.research && !job.buyer && (await api.isCreator(fanUuid).catch(() => false)) && !(await api.isSubscriber(fanUuid).catch(() => false)) && !(await api.isFollower(fanUuid).catch(() => false))) return void (await post("", { done: true, skipped: "creator", creator: true }));
+    // 29 Dec 2026 (a creator account on "ignore" was still answered): the sweep builds the Worker's ignore list from non-creator chats
+    // only, so his own chat row is checked before any reply. A failed read fails the job: nobody is answered unchecked.
+    if (!job.research && job.ignoreListUuid && (await api.fanLists(fanUuid)).includes(job.ignoreListUuid)) return void (console.log("nothing sent: on the ignore list"), await post("", { done: true, skipped: "answered" }));
     // Owner, 27 Dec 2026: a chat stopped because the bot's answer about who is replying was not sent stays hers until she has
     // typed to him herself after the stop; then the line is removed and the bot answers again.
     // Owner, 28 Dec 2026: he also comes off the list "realna" once she has answered him.
