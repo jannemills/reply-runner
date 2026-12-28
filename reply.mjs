@@ -3,8 +3,8 @@
 // Never print the job, the chat or Claude's output: this log is public.
 import { createApi } from "./fan/api.mjs";
 import { FALLBACK, runAgent, runFilter } from "./fan/claude.mjs";
-import { createDraftReview } from "./fan/authorship.mjs";
-import { answeredSince, cameBackAt, freePhotoSince, herLastTypedAt, formatChat, isHandedOver, ownerHoldAt, withoutOwnerHold, justJoined, lowSignalKind, needsReply, newCreatorMessages, newFanMessages, newestPersonal, reactedTo, researchNeedsReply, splitNotes, stillNewest, unansweredRuns, quietStarter, isIcebreaker, isEarlyChat, FAST_MODEL, styleRut, followerOnly, asksIfAI, withOwnerHold, belgradeNow } from "./fan/chat.mjs";
+import { CONTINUITY_GUIDANCE, createAuthorshipReview } from "./fan/authorship.mjs";
+import { answeredSince, cameBackAt, freePhotoSince, herLastTypedAt, formatChat, isHandedOver, ownerHoldAt, withoutOwnerHold, justJoined, lowSignalKind, needsReply, newCreatorMessages, newFanMessages, newestPersonal, reactedTo, researchNeedsReply, splitNotes, stillNewest, unansweredRuns, quietStarter, isIcebreaker, isEarlyChat, FAST_MODEL, styleRut, followerOnly, asksIfAI, withOwnerHold, belgradeNow, isAutomatedOrBroadcast } from "./fan/chat.mjs";
 import { classifyPhoto, fanPhotoMessages } from "./fan/vision.mjs";
 import { startToolServer } from "./fan/mcp.mjs";
 import { translateHis, addEnglish, withEnglish } from "./fan/translate.mjs";
@@ -144,8 +144,17 @@ if (jobRes.status === 404) {
       if (asked) console.log(`translated: ${english.size} of ${asked} lines in ${Date.now() - from} ms`);
       messages = addEnglish(messages, english);
     }
-    // Owner, 28 Dec 2026: asked whether she is AI, the replier sends nothing and stops for him until the owner has written.
-    if (wrote && asksIfAI(messages, fanUuid)) {
+    const personal = messages.filter((m) => !isAutomatedOrBroadcast(m) && m.text);
+    const lastReplyIndex = personal.findIndex((m) => m.sender.uuid !== fanUuid);
+    const earlierMessages = lastReplyIndex < 0 ? undefined : personal.slice(lastReplyIndex, lastReplyIndex + 4).reverse()
+      .map((m) => ({ speaker: m.sender.uuid === fanUuid ? "fan" : "Andrea’s account", text: m.text }));
+    const { reviewIntent, reviewDraft } = createAuthorshipReview(job.filter.model, newFanMessages(messages, fanUuid, { original: true }), { earlierMessages });
+    // A phrase match triggers a context check. Quotes, jokes and retractions can include the same words.
+    if (wrote && asksIfAI(messages, fanUuid) && (await reviewIntent()) === "authorship") {
+      const latest = await api.fetchMessages(fanUuid);
+      if (newestPersonal(latest)?.uuid !== newestPersonal(messages)?.uuid) {
+        return void (await post("", { done: true, wroteAgain: true }));
+      }
       await api.putNotes(fanUuid, withOwnerHold(await notes0P, belgradeNow(Date.now()), Date.now()));
       await api.markChatUnread(fanUuid).catch(() => {});
       if (job.realnaListUuid) await api.addToList(job.realnaListUuid, [fanUuid]).catch(() => {});
@@ -267,6 +276,7 @@ if (jobRes.status === 404) {
     if (!promptRes.ok) throw new Error(`fetching the prompt failed: ${promptRes.status}`);
     const agent = await promptRes.json();
     if (agent.skip || !agent.model) return void (await post("", { done: true, skipped: "answered" })); // review, 26 Nov 2026: never run Claude without a model
+    agent.system = `${agent.system}\n\n${CONTINUITY_GUIDANCE}`;
     const early = !job.vip && isEarlyChat(messages, fanUuid); // owner, 9 Dec 2026: first 10 replies as fast as possible
     if (early) agent.model = FAST_MODEL;
     // His comment goes to the model here, never through the Worker.
@@ -327,7 +337,8 @@ if (jobRes.status === 404) {
       trimChat: !!job.trimChat,
       sendAt: followUp || early ? undefined : job.sendAt, // owner, 9 Dec 2026: the first 10 replies are never held
       identityReply: agent.identityReply,
-      reviewDraft: createDraftReview(job.filter.model, newFanMessages(messages, fanUuid, { original: true })),
+      reviewIntent,
+      reviewDraft,
       rules: job.rules,
       usaListUuid: job.usaListUuid,
       ignoreListUuid: job.ignoreListUuid,

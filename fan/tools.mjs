@@ -480,6 +480,7 @@ const COSTLY_IDENTITY = [
   EXPLAINS_AUTHORSHIP,
   MENTIONS_AUTOMATED_REPLY,
   DENIES_AUTOMATION,
+  /\b(?:i|we)\s+(?:really\s+|actually\s+)?(?:have(?: got)?|got)\s+a\s+(?:heartbeat|pulse\b(?!\s+oximeter))\b/i,
   /\b(?:i (?:can['’]t|cannot|won['’]t) discuss how (?:this|the) (?:chat|inbox) works|you (?:won['’]t|can['’]t|cannot) get andrea directly|ask someone else if you want andrea)\b/i,
   /\b(?:some(?:one|body) else handles? (?:her|these|the) (?:messages|replies|inbox)|manage the inbox for her)\b/i,
   /\b(?:save your money|isn['’]t worth paying here|(?:you should|you['’]d be better off) (?:cancel(?:ling)? your subscription|unsubscrib(?:e|ing)|talk to someone real instead)|want a refund[, ]+contact support)\b/i,
@@ -516,6 +517,10 @@ export const costlyIdentityLine = (text) => {
   return AUTOMATION_AUTHORSHIP.some((pattern) => pattern.test(normalized)) || COSTLY_IDENTITY.some((pattern) => pattern.test(normalized));
 };
 const OWNER_TAKES_OVER = "Not sent. This chat is with the owner now: she answers him herself. Do not reply, do not send anything else. Stop here.";
+// Owner, 28 Dec 2026: "stop blocking such false alarm events". He asked nothing about who writes, so the draft is reworded and the chat goes on.
+const REWRITE_DRAFT =
+  "Not sent: this line can be read as saying who or what writes or reads the messages, and he did not ask that. Write a new line that answers only what he said, " +
+  "with nothing about typing, reading or checking messages, the phone, replies, bots or automation. The chat stays open: do not hand it over.";
 const GO_AROUND_FIRST =
   "Not stopped: first go around it. React to him and ask one short playful question with send_reply so he says what it was, without confirming, denying or guessing. " +
   "Only when he has answered and it is still unclear, call stop_unsure again with his_words = the first line where he brought it up, copied exactly.";
@@ -794,7 +799,7 @@ export class JobTools {
    * @param {string=} o.ignoreListUuid
    * @param {() => Promise<{ok: boolean, reason?: string}>} o.gate asks the Worker whether sending is still allowed (pause, daily cap)
    */
-  constructor({ api, fanUuid, newestUuid, followUp, retryOffer, freeHook, thanks, tipGift, noSale, noOffers, freePpv, vip, trimChat, research, voice, speakFn, sendAt, rules, usaListUuid, ignoreListUuid, realnaListUuid, unsureListUuid, gate, lines, sleep, now, random, identityReply, reviewDraft }) {
+  constructor({ api, fanUuid, newestUuid, followUp, retryOffer, freeHook, thanks, tipGift, noSale, noOffers, freePpv, vip, trimChat, research, voice, speakFn, sendAt, rules, usaListUuid, ignoreListUuid, realnaListUuid, unsureListUuid, gate, lines, sleep, now, random, identityReply, reviewIntent, reviewDraft }) {
     // fv-17 check, 28 Nov 2026: the same sentence went to several fans within hours. lines.check(hashes) says whether one of these
     // six-word runs went to any fan in the last 48 h; lines.add(hashes) records a sent reply. Only hashes leave the runner, never text.
     this.lines = lines ?? null;
@@ -825,6 +830,7 @@ export class JobTools {
     this.unsureListUuid = unsureListUuid;
     this.gate = gate;
     this.identityReply = identityReply;
+    this.reviewIntent = reviewIntent;
     this.reviewDraft = reviewDraft;
     this.reviewedDrafts = new Set();
     this.sleep = sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
@@ -869,7 +875,7 @@ export class JobTools {
       case "hand_over": {
         const reason = String(args.reason ?? "");
         // Owner, 28 Dec 2026: a sincere question about who writes is hers: nothing is sent and the replier stops for him.
-        if (reason === "authorship" && !this.research) return this.#ownerTakesOver();
+        if (reason === "authorship" && !this.research) return this.#authorshipHandover();
         // Review, 30 Nov 2026: a lonely $0 fan wrote "Beboooo🥺" and the model handed him over as "other"; he waited unanswered.
         // Owner, 9 Nov 2026: hand over only for a refund or chargeback, business, a legal or threatening matter, or harm to self or others.
         if (reason === "other") {
@@ -1049,12 +1055,14 @@ export class JobTools {
       if (!this.research) {
         if (isHandedOver(await this.api.getNotes(this.fanUuid), this.now())) return refuse("This chat is with a person. Stop here.");
         const draft = String(text ?? "");
-        if (topic === "authorship" || costlyIdentityLine(draft)) return this.#ownerTakesOver();
+        if (costlyIdentityLine(draft)) return this.#costlyDraft();
+        if (topic === "authorship") return this.#authorshipHandover();
         if (claimsTyping(draft)) return refuse(TYPING_CLAIM_REPLY);
         if (this.reviewDraft && draft.trim() && !this.reviewedDrafts.has(draft)) {
-          const approved = await this.reviewDraft(draft).catch(() => undefined);
-          if (approved === false) return this.#ownerTakesOver();
-          if (approved !== true) return refuse("Draft review unavailable. No message was sent. Stop here.");
+          const outcome = await this.reviewDraft(draft).catch(() => undefined);
+          if (outcome === "handover") return this.#handoverReviewedTurn();
+          if (outcome === "rewrite") return refuse(REWRITE_DRAFT);
+          if (outcome !== "safe") return refuse("Draft review unavailable. No message was sent. Stop here.");
           this.reviewedDrafts.add(draft);
         }
         if (this.ownerHeld) return refuse(OWNER_TAKES_OVER);
@@ -1395,6 +1403,41 @@ export class JobTools {
     if (this.research || !this.realnaListUuid || this.listedRealna) return;
     this.listedRealna = true;
     await this.api.addToList(this.realnaListUuid, [this.fanUuid]).catch(() => {});
+  }
+
+  async #authorshipHandover() {
+    const intent = this.reviewIntent ? await this.reviewIntent().catch(() => undefined) : "authorship";
+    if (intent === "authorship") return this.reviewIntent ? this.#handoverReviewedTurn() : this.#ownerTakesOver();
+    if (!intent) return refuse("Authorship review unavailable. No message was sent. Stop here.");
+    const next = {
+      profile: 'Confirm only the profile, Andrea or the photos he asked about using send_reply with topic "profile".',
+      availability: "Acknowledge receipt or answer his topic in one short text.",
+      banter: 'Reply to the joke with send_reply and topic "banter".',
+      ordinary: "Answer his actual topic in one short text.",
+    }[intent];
+    return refuse(`No handover needed. ${next} Make no claim about who is typing or reading.`);
+  }
+
+  /**
+   * The draft itself says something of COSTLY_IDENTITY. When he brought up bots, AI or who writes, the chat goes to the owner as before.
+   * When he talked about something else (or wrote nothing) it is only a bad draft, e.g. "i'll take that as a yes": reworded.
+   */
+  async #costlyDraft() {
+    if (!this.reviewIntent) return this.#ownerTakesOver();
+    const intent = await this.reviewIntent().catch(() => undefined);
+    if (!intent) return refuse("Authorship review unavailable. No message was sent. Stop here.");
+    if (intent !== "ordinary" && intent !== "availability") return this.#handoverReviewedTurn();
+    console.log("costly draft: rewrite");
+    return refuse(REWRITE_DRAFT);
+  }
+
+  async #handoverReviewedTurn() {
+    const latest = await this.api.fetchMessages(this.fanUuid);
+    if (newestPersonal(latest)?.uuid !== (this.sentUuid ?? this.newestUuid)) {
+      this.wroteAgain = true;
+      return refuse("The chat changed. Do not reply. Stop here.");
+    }
+    return this.#ownerTakesOver();
   }
 
   /**

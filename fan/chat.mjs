@@ -18,7 +18,7 @@ const ASKS_IF_AI = [
   /(?<![\p{L}])ты (?:что,? )?(?:бот|робот|ии|нейросеть)(?![\p{L}])/iu,
   /\bbist du (?:ein[e]? )?(?:ki|bot|roboter)\b|\beres (?:una? )?(?:ia|bot|robot)\b/i,
 ];
-/** True when something he wrote since her last message asks whether she (the one writing) is AI or a bot. */
+/** Flags wording that should get an authorship context check before writing a reply. */
 export const asksIfAI = (newestFirst, fanUuid) => {
   for (const m of newestFirst) {
     if (isAutomatedOrBroadcast(m)) continue;
@@ -409,7 +409,7 @@ const STOP_REASONS = {
 const OWNER_HOLD = `${STOP_LINE}: he doubts who is replying and the bot's answer was not sent`;
 // Owner, 27 Dec 2026: he points to a message or chat they supposedly had on another app and it is still unclear after she asked him.
 const UNSURE_HOLD = `${STOP_LINE}: he points to a chat elsewhere and it is unclear what he means`;
-const isOwnerHold = (line) => line.startsWith(OWNER_HOLD) || line.startsWith(UNSURE_HOLD);
+const isOwnerHold = (line) => [OWNER_HOLD, UNSURE_HOLD].some((hold) => line.startsWith(hold));
 export const ownerHoldAt = (notes) => {
   const line = splitNotes(notes).own.split("\n").find(isOwnerHold);
   return line ? Number(/\[t=(\d+)\]/.exec(line)?.[1]) || 0 : 0;
