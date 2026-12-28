@@ -188,8 +188,11 @@ if (jobRes.status === 404) {
     // marks the jobs this may apply to (mayPace); the job ends here and the Worker starts it again at that time (no model run now).
     if (job.mayPace && wrote && !job.tip && oldChat(messages) && !conversationHot(messages, fanUuid)) {
       const retryAt = job.pacedUntil && job.pacedUntil > Date.now() ? job.pacedUntil : pacedTime(messages, fanUuid);
-      console.log(`paced: reply at +${Math.round((retryAt - Date.now()) / 1000)} s`);
-      return void (await post("", { done: true, skipped: "paced", retryAt }));
+      // 28 Dec 2026: he has waited that long already (a late webhook): answer now, a second job would only cost him another 20 s.
+      if (retryAt - Date.now() > 5000) {
+        console.log(`paced: reply at +${Math.round((retryAt - Date.now()) / 1000)} s`);
+        return void (await post("", { done: true, skipped: "paced", retryAt }));
+      }
     }
     const newest = messages[0];
     const hersNewest = newestPersonal(messages);
