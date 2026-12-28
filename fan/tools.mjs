@@ -761,6 +761,14 @@ const CONTACT_ASK =
 const BIRTHDAY = /(birthday|b-?day|cumplea[ñn]os|\bcumple\b|ro[đd]j?endan|рођендан|geburtstag|compleanno|anniversaire)/iu;
 /** True when his text asks her something, also without a "?" at the very end, or asks to move to another channel. */
 export const asksHer = (text) => isQuestion(text) || CONTACT_ASK.test(String(text ?? ""));
+/**
+ * Owner, 28 Dec 2026: a question from when some photos were was read as a photo ask, so a near-wordless photo went out as the whole
+ * answer and the owner had to answer by hand. A question about when or where photos were taken wants words.
+ */
+const PHOTO_WORD = String.raw`(?:slik|sli[cč]ic|fotk|фотк|слик|\bpics?\b|\bphotos?\b|\bpictures?\b|\bselfies?\b)`;
+const WHEN_WHERE = String.raw`(?:\bod kad\p{L}*|\bkad(?:a)? (?:si|su|je|ste)\b|\bgde (?:si|su|je)\b|\bgdje (?:si|su|je)\b|\b(?:stare|nove|dana[sš]nje|sada[sš]nje) (?:su|li)\b|(?<!\p{L})(?:од кад\p{L}*|кад(?:а)? (?:си|су|је)|где (?:си|су|је))(?!\p{L})|\bwhen (?:are|were|was|is|did)\b|\bfrom when\b|\bhow old (?:are|is)\b|\bwhere (?:are|were|was|is|did)\b|\b(?:old|recent|new|from today)\s*\?)`;
+const ABOUT_PHOTOS = new RegExp(`${PHOTO_WORD}[^.!\\n]{0,60}${WHEN_WHERE}|${WHEN_WHERE}[^.!\\n]{0,60}${PHOTO_WORD}`, "iu");
+export const asksAboutPhotos = (text) => ABOUT_PHOTOS.test(String(text ?? ""));
 /** His last `n` text lines, newest first, skipping automated and broadcast messages. */
 export function hisRecentLines(newestFirst, fanUuid, n = 5) {
   return newestFirst.filter((m) => m.sender?.uuid === fanUuid && !isAutomatedOrBroadcast(m) && m.text).slice(0, n).map(said);
@@ -1984,6 +1992,18 @@ export class JobTools {
    * the model picks how many of its photos go out, and the whole set is then his used set (written into his note) and is
    * never sent to him again. No daily limit, no first-buyer free-photo cap: free for everyone.
    */
+  /**
+   * 3-h review, 5 Dec 2026: "What are you doing right now" got only a coffee photo captioned "☕". A question gets words first. Held once.
+   * 28 Dec 2026: sets and selfies too, and a question about photos is not a photo ask.
+   */
+  #bareAnswer(messages, text) {
+    if (this.bareNudged || this.wordsSent || this.thanks || !bareCaption(text)) return null;
+    const his = newFanMessages(messages, this.fanUuid);
+    if (!his || !asksHer(his) || (asksForPhoto(his) && !asksAboutPhotos(his))) return null;
+    this.bareNudged = true;
+    return "Not sent: he asked you something and this photo would be your whole answer, with almost no words. That reads like a bot. Answer him in your own words with send_reply first; then, if the photo still fits, call the photo tool again.";
+  }
+
   async #sendMomentPhotos(args) {
     const { api, fanUuid } = this;
     if (this.followUp) return refuse("No photos in a follow-up. Stop here.");
@@ -2004,6 +2024,8 @@ export class JobTools {
     }
     const wrongLanguage2 = this.#languageRefusal(messages, text);
     if (wrongLanguage2) return refuse(wrongLanguage2);
+    const bare = this.#bareAnswer(messages, text);
+    if (bare) return refuse(bare);
     // Chat review, 14 Nov 2026: free sets in a row with no paid offer between them sold nothing. The purchase bonus and a tip thank-you always go.
     // Review, 25 Nov 2026: sets and selfies skipped the first-buyer free cap (a $0 fan got 6 free photos, no paid offer); same guard as send_photo now.
     const freeWhy = await this.#freeRefusal(messages);
@@ -2086,6 +2108,8 @@ export class JobTools {
     }
     const wrongLanguage3 = this.#languageRefusal(messages, text);
     if (wrongLanguage3) return refuse(wrongLanguage3);
+    const bare = this.#bareAnswer(messages, text);
+    if (bare) return refuse(bare);
     // His lines of the last 30 minutes decide whether this selfie answers his own plain-selfie ask (10 Dec 2026).
     const recentHis = messages
       .filter((m) => m.sender?.uuid === fanUuid && m.text && this.now() - Date.parse(m.sentAt ?? "") < 30 * 60_000)
@@ -2425,14 +2449,8 @@ export class JobTools {
     }
     const wrongLanguage7 = this.#languageRefusal(messages, text);
     if (wrongLanguage7) return refuse(wrongLanguage7);
-    // 3-h review, 5 Dec 2026: "What are you doing right now" got only a coffee photo captioned "☕". A question gets words first.
-    if (!this.bareNudged && !this.wordsSent && !this.thanks && bareCaption(text)) {
-      const his = newFanMessages(messages, fanUuid);
-      if (his && asksHer(his) && !asksForPhoto(his)) {
-        this.bareNudged = true;
-        return refuse("Not sent: he asked you something and this photo would be your whole answer, with almost no words. That reads like a bot. Answer him in your own words with send_reply first; then, if the photo still fits, call send_photo again.");
-      }
-    }
+    const bare = this.#bareAnswer(messages, text);
+    if (bare) return refuse(bare);
     // Chat review, 24 Nov 2026: "ovu sam ti sacuvala za sad" went out as a text and then again as the photo's caption.
     if (!this.captionNudged) {
       const again = repeatedLine(text, messages.filter((m) => m.sender.uuid !== fanUuid));
