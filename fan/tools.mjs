@@ -714,8 +714,12 @@ export function postBuyInterview(messages, fanUuid, now, text) {
  * Owner, 6 Nov 2026: a top spender asked for photos 8 times in a day and got only teasing; the owner then sold him $20 and
  * $25 photos within minutes. Serbian in Latin and Cyrillic, and English.
  */
+// rational-constrictor-212, 28 Dec 2026: "what do you do in Miami? I saw you wrote under some photos..." was read as a photo ask,
+// so his question got a photo and no words. Naming where he saw something is not asking for a photo.
+const PHOTO_MENTION =
+  /(?<!\p{L})(?:ispod|испод|na|на|under|below|on|in)\s+(?:(?:nekih|neke|tvojih|tvojim|tvoje|onih|onim|ovih|some of your|one of your|some|a few|your|the|those|these|that|a)\s+)?(?:slik\p{L}*|fotk\p{L}*|слик\p{L}*|фотк\p{L}*|photos?|pics?|pictures?)(?!\p{L})/giu;
 export const asksForPhoto = (text) =>
-  /(show me|send me|let me see|lemme see|(can|could|may) i see\b|\bsee (u|ya|you) (rn|right now|now)\b|\bsend (it|one|them|that|more|a pic)\b|\bshow (it|yourself|urself)\b|wanna see|want to see|see (more|your|all)|your (body|face|lips|ass|boobs|tits|pics?|photos?)|whole body|pics?\b|photos?\b|phots|picture|nudes?|selfie|gift for it|slik|sli[cč]ic|сличиц|fotk|posalji|pošalji|pokazi|pokaži|da te vidim|vidim te|da (ih |je )?vidim (te|tvoj|tvoje|tvoju|oci|oči|sise|guz|samo)|obecala si|obećala si|golisav|golu|голу|фото(?!граф|апп)|фоточк|(?<!\p{L})нюд(?:ы|сы|сов|с)?(?!\p{L})|(?:скинь|кидай|пришли|отправь)(?!\p{L}) [^.!?\n]{0,30}(?:себя|грудь|сиськ|попк|тело|трусик)|обећала си|tvoje telo|telo tvoje|слик|пошаљи|покажи|да те видим|да видим)/iu.test(text ?? "");
+  /(show me|send me|let me see|lemme see|(can|could|may) i see\b|\bsee (u|ya|you) (rn|right now|now)\b|\bsend (it|one|them|that|more|a pic)\b|\bshow (it|yourself|urself)\b|wanna see|want to see|see (more|your|all)|your (body|face|lips|ass|boobs|tits|pics?|photos?)|whole body|pics?\b|photos?\b|phots|picture|nudes?|selfie|gift for it|slik|sli[cč]ic|сличиц|fotk|posalji|pošalji|pokazi|pokaži|da te vidim|vidim te|da (ih |je )?vidim (te|tvoj|tvoje|tvoju|oci|oči|sise|guz|samo)|obecala si|obećala si|golisav|golu|голу|фото(?!граф|апп)|фоточк|(?<!\p{L})нюд(?:ы|сы|сов|с)?(?!\p{L})|(?:скинь|кидай|пришли|отправь)(?!\p{L}) [^.!?\n]{0,30}(?:себя|грудь|сиськ|попк|тело|трусик)|обећала си|tvoje telo|telo tvoje|слик|пошаљи|покажи|да те видим|да видим)/iu.test(String(text ?? "").replace(PHOTO_MENTION, " "));
 
 // varying-starfish-79, 9 Dec 2026: she teased "this one is yours if you want it", he said "Yes please" and then "send it pls", and
 // the new-fan lock guard read that as "asked for nothing" three times until he left. A yes to her own photo tease is his ask.
