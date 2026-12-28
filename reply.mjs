@@ -4,7 +4,7 @@
 import { createApi } from "./fan/api.mjs";
 import { FALLBACK, runAgent, runFilter } from "./fan/claude.mjs";
 import { CONTINUITY_GUIDANCE, createAuthorshipReview } from "./fan/authorship.mjs";
-import { strangeTested, answeredSince, cameBackAt, freePhotoSince, herLastTypedAt, ownerAnswered, formatChat, isHandedOver, ownerHoldAt, withoutOwnerHold, justJoined, lowSignalKind, needsReply, newCreatorMessages, newFanMessages, newestPersonal, reactedTo, researchNeedsReply, splitNotes, stillNewest, unansweredRuns, quietStarter, isIcebreaker, isEarlyChat, FAST_MODEL, styleRut, followerOnly, asksIfAI, withOwnerHold, belgradeNow, isAutomatedOrBroadcast } from "./fan/chat.mjs";
+import { strangeTested, answeredSince, cameBackAt, freePhotoSince, herLastTypedAt, ownerAnswered, formatChat, isHandedOver, ownerHoldAt, withoutOwnerHold, justJoined, lowSignalKind, needsReply, newCreatorMessages, newFanMessages, newestPersonal, reactedTo, researchNeedsReply, splitNotes, stillNewest, unansweredRuns, quietStarter, isIcebreaker, isEarlyChat, FAST_MODEL, styleRut, followerOnly, asksIfAI, withOwnerHold, belgradeNow, isAutomatedOrBroadcast, unseenFrom, withUnseen } from "./fan/chat.mjs";
 import { classifyPhoto, fanPhotoMessages } from "./fan/vision.mjs";
 import { startToolServer } from "./fan/mcp.mjs";
 import { translateHis, addEnglish, withEnglish } from "./fan/translate.mjs";
@@ -21,6 +21,10 @@ const ENGAGE_REPEAT_MS = 48 * 3600_000; // and at most one such thank-you per fa
 // on top of her. Owner, 28 Nov 2026: at 8 minutes a fan who answered her waited while ready to buy. 1 minute for a new fan.
 const OWNER_ACTIVE_MS = 2 * 60_000;
 const OWNER_ACTIVE_NEW_FAN_MS = 60_000;
+// 28 Dec 2026: while Fanvue's message list is behind, a job that would miss her own recent lines looks again after this long, and stops
+// waiting for a line of hers older than BEHIND_MAX_MS.
+const BEHIND_RETRY_MS = 30_000;
+const BEHIND_MAX_MS = 15 * 60_000;
 const PRELOAD_MESSAGES = 20;
 const MAX_WINBACK = 3;
 const MAX_UNANSWERED_WINBACK = MAX_WINBACK; // owner, 22 Nov 2026: a win-back streak may reach 3 unanswered messages
@@ -114,7 +118,8 @@ if (jobRes.status === 404) {
     // Owner, 4 Nov 2026: a creator account is never answered as a fan. Owner, 19 Dec 2026: unless that account has bought from her (job.buyer).
     // 9 Dec 2026 (reply in 0-30 s): his chat row, notes and messages are read at the same time, not one after another.
     let notes0P = api.getNotes(fanUuid);
-    const messagesP = api.fetchMessages(fanUuid);
+    // What the last job sent may still be missing from Fanvue's list (28 Dec 2026): it is read back from his note.
+    const messagesP = Promise.all([api.fetchMessages(fanUuid), notes0P.catch(() => "")]).then(([list, notes]) => api.carry(fanUuid, list, unseenFrom(notes)));
     notes0P.catch(() => {});
     messagesP.catch(() => {});
     // Owner, 22 and 28 Dec 2026: a creator account that subscribes to her or follows her is a newcomer and is answered too.
@@ -144,6 +149,17 @@ if (jobRes.status === 404) {
     const herWindow = justJoined(messages) ? OWNER_ACTIVE_NEW_FAN_MS : OWNER_ACTIVE_MS;
     if (herAt && Date.now() - herAt < herWindow) return void (await post("", { done: true, skipped: "owner_active", retryAt: herAt + herWindow }));
     const wrote = needsReply(messages, fanUuid);
+    // 28 Dec 2026: his newest message came from the chat list because Fanvue's message list is behind. When her own last reply, or lines
+    // she typed herself, are recent, some of them may be missing from what we see: wait for them rather than answer out of context.
+    const behind = !!api.isBehind?.(fanUuid);
+    if (behind) console.log("message list behind: newest message read from the chat list");
+    if (behind && wrote) {
+      const missesHers = !!job.lastSent && Date.now() - job.lastSent.at < BEHIND_MAX_MS && !messages.some((m) => m.uuid === job.lastSent.uuid);
+      if (missesHers || (herAt && Date.now() - herAt < BEHIND_MAX_MS)) {
+        console.log("waiting for the message list");
+        return void (await post("", { done: true, skipped: "behind", retryAt: Date.now() + BEHIND_RETRY_MS }));
+      }
+    }
     // Owner, 28 Dec 2026: his lines in another language are read in English by every check below. Nothing to translate costs nothing.
     if (wrote) {
       const from = Date.now();
@@ -296,6 +312,11 @@ if (jobRes.status === 404) {
     const isUsa = !!job.usaListUuid && (await usaP).includes(job.usaListUuid);
     if (isUsa)
       agent.prompt = `${agent.prompt}\n\nHe is on your English list: write to him in English, also if earlier messages or automations to him were in Serbian, unless he himself writes to you in another language.`;
+    // 28 Dec 2026: the chat list shows only the last line; others, his or hers, may still be on their way.
+    if (behind && wrote) agent.prompt = `${agent.prompt}\n\nFanvue is showing this chat late, so a line or photo of yours sent in the last minutes may be missing above. Answer his newest message; if it seems to react to something you cannot see, go along with it lightly and do not ask what he means or send the same thing again.`;
+    const unseen = behind && wrote ? api.unreadCount(fanUuid) - messages.slice(0, messages.findIndex((m) => m.sender.uuid !== fanUuid) >>> 0).length : 0;
+    if (unseen > 0)
+      agent.prompt = `${agent.prompt}\n\nHe wrote ${unseen} more message${unseen > 1 ? "s" : ""} just before his newest one that you cannot see yet. Answer the one you see and do not act as if you read or missed the others.`;
     // Owner, 7 Dec 2026 ("it's ok that we tried bigger price but we should have tried again"): he bought, the bigger offer after it stayed locked.
     // Owner, 28 Dec 2026: a buyer who leaves the next offer locked and goes quiet gets a free tease before any cheaper lock.
     const bought = (followUp || reengage) && hasWritten && !job.noSale && !job.noOffers ? salesHistory(messages, fanUuid, Date.now(), job.rules ?? {}) : null;
@@ -445,6 +466,11 @@ export function deferNotes(api, fanUuid, initial) {
       dirty = true;
     },
     async flushNotes() {
+      const kept = withUnseen(current, api.unseen?.(fanUuid) ?? []);
+      if (current !== undefined && kept !== (current ?? "")) {
+        current = kept;
+        dirty = true;
+      }
       if (!dirty) return;
       dirty = false;
       await api.putNotes(fanUuid, current);

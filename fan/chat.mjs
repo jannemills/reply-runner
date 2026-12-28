@@ -469,6 +469,35 @@ export function withOwnerHold(notes, when, nowMs = Date.now(), unsure = false) {
   return withOwn(notes, own ? `${line}\n${own}` : line);
 }
 
+// 28 Dec 2026: while Fanvue's message list is minutes behind, the next job cannot see what the last one sent. Those lines are kept in his
+// private note (chat text never goes to the Worker) and dropped as soon as the list has them. Your text and the memory come first:
+// only free room is used, oldest lines go first.
+const UNSEEN_LINE = "Fanvue is late, last lines (removed automatically): ";
+const UNSEEN_TTL_MS = 60 * 60_000;
+const UNSEEN_MAX_CHARS = 1500;
+export function unseenFrom(notes, now = Date.now()) {
+  const line = splitNotes(notes).own.split("\n").find((l) => l.startsWith(UNSEEN_LINE));
+  if (!line) return [];
+  try {
+    const list = JSON.parse(line.slice(UNSEEN_LINE.length));
+    return list.filter((m) => m?.u && now - Date.parse(m.t) < UNSEEN_TTL_MS).map((m) => ({
+      uuid: m.u, text: m.x ?? "", sentAt: m.t, sender: { uuid: m.s }, type: "SINGLE_RECIPIENT", hasMedia: !!m.m?.length, mediaUuids: m.m ?? [],
+      pricing: m.p ? { USD: { price: m.p } } : null, purchasedAt: null, appUuid: m.a ?? "unknown",
+    }));
+  } catch {
+    return [];
+  }
+}
+export function withUnseen(notes, messages) {
+  const { own, memory } = splitNotes(notes);
+  const kept = own.split("\n").filter((l) => !l.startsWith(UNSEEN_LINE)).join("\n").trim();
+  const base = kept === own ? notes ?? "" : withOwn(notes, kept);
+  const room = Math.min(UNSEEN_MAX_CHARS, MAX_NOTES_CHARS - kept.length - memory.length - MEMORY_START.length - MEMORY_END.length - 10);
+  const list = messages.map((m) => ({ u: m.uuid, t: m.sentAt, s: m.sender.uuid, a: m.appUuid, x: m.text ?? "", ...(m.mediaUuids?.length ? { m: m.mediaUuids } : {}), ...(m.pricing?.USD?.price ? { p: m.pricing.USD.price } : {}) }));
+  while (list.length && UNSEEN_LINE.length + JSON.stringify(list).length > room) list.pop();
+  return list.length ? withOwn(notes, `${kept ? `${kept}\n` : ""}${UNSEEN_LINE}${JSON.stringify(list)}`) : base;
+}
+
 export function withoutOwnerHold(notes) {
   return withOwn(notes, splitNotes(notes).own.split("\n").filter((l) => !isOwnerHold(l)).join("\n"));
 }

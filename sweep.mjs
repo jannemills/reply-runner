@@ -255,10 +255,35 @@ if (res.status === 404) {
     result.error ??= `winback: ${err.status ?? "failed"}`;
   }
 
+  // 28 Dec 2026: Fanvue's message list (and with it the webhook) is behind the chat list: the Worker sweeps more often meanwhile.
+  if (api.isBehind()) result.behind = true;
   const posted = await fetch(`${WORKER_URL}/sweep`, { method: "POST", headers, body: JSON.stringify(result) });
-  console.log(`sweep posted: ${posted.status}, ${result.candidates?.length ?? 0} waiting, ${result.listed ?? 0} listed, ${result.online?.length ?? 0} online`);
+  console.log(`sweep posted: ${posted.status}, ${result.candidates?.length ?? 0} waiting, ${result.listed ?? 0} listed, ${result.online?.length ?? 0} online${result.behind ? ", message list behind" : ""}`);
   if (ctx.vaultDue) await refreshVault(api);
+  if (result.behind || ctx.behind) await watchLatest(api, ctx, result, (fan) => !skip.has(fan) && inScope(fan));
   }
+}
+
+// 28 Dec 2026: while Fanvue's webhooks run minutes late nothing tells the Worker that a fan wrote. Until the next sweep starts, the
+// live chat list is read every few seconds (one call) and new waiting fans are reported at once.
+async function watchLatest(api, ctx, result, mayAnswer) {
+  const until = Date.now() + Number(process.env.WATCH_MS ?? 70_000);
+  const known = new Set(Object.values(ctx.swept ?? {}));
+  for (const c of result.candidates ?? []) known.add(c.newest);
+  let found = 0;
+  do {
+    const waiting = await api.listLatestWaiting().catch(() => []);
+    const candidates = waiting
+      .filter((c) => !known.has(c.newest) && mayAnswer(c.uuid) && !(ctx.ignoreListUuid && c.lists.includes(ctx.ignoreListUuid)))
+      .map((c) => ({ fan: c.uuid, newest: c.newest }));
+    if (candidates.length) {
+      const sent = await fetch(`${WORKER_URL}/sweep`, { method: "POST", headers, body: JSON.stringify({ candidates, watch: true }) }).catch(() => null);
+      if (sent?.ok) for (const c of candidates) known.add(c.newest);
+      found += candidates.length;
+    }
+    await new Promise((r) => setTimeout(r, Math.min(12_000, Math.max(until - Date.now(), 0))));
+  } while (Date.now() < until);
+  console.log(`watched the chat list: ${found} new`);
 }
 
 // The saved vault list is rebuilt last, after the waiting fans are already reported.

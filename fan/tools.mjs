@@ -1547,7 +1547,7 @@ export class JobTools {
 
     // A new line can turn a serious reply question into banter. Re-read that turn instead of sending the older answer.
     // Other replies keep the existing one-message rebase (#anchorHolds).
-    const latest = await api.fetchMessages(fanUuid);
+    const latest = await api.fetchMessages(fanUuid, undefined, { fresh: true });
     const anchorHolds = replyQuestion ? newestPersonal(latest)?.uuid === this.newestUuid : this.#anchorOk(latest);
     if (!anchorHolds) {
       this.wroteAgain = true;

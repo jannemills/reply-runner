@@ -1,4 +1,6 @@
 // The Fanvue API, called with the short-lived token the Worker hands each job. Errors name the call and the status only.
+import { isAutomatedOrBroadcast } from "./chat.mjs";
+
 const VERSION = "2025-06-26";
 export const PAGE_SIZE = 50;
 
@@ -22,7 +24,7 @@ export function createApi(token, base = process.env.FAN_API_URL || "https://api.
   // sending (35 s budget, Fanvue asked for up to 47 s). While a send tool runs, every call may wait until this deadline instead.
   let patientUntil = 0;
   let patientTools = 0;
-  async function call(path, init = {}) {
+  async function call(path, init = {}, { once = false } = {}) {
     // 12 Nov 2026: a backlog of parallel jobs hit Fanvue's rate limit (429) and the replies were lost. Wait and retry,
     // at most ~35 s in all, because a tool call times out after about a minute.
     // 9 Dec 2026: 61 sends in 90 minutes failed at once with 429 (Fanvue asked for a wait longer than 35 s) and those fans got
@@ -41,7 +43,7 @@ export function createApi(token, base = process.env.FAN_API_URL || "https://api.
       // Numbers and fixed words only: which kind of call, what Fanvue asked for.
       const h = (k) => (/^[0-9.]{1,12}$/.test(res.headers.get(k) ?? "") ? res.headers.get(k) : "-");
       console.log(`fanvue 429: ${init.method ?? "GET"} ${isSend ? "message" : path.split("?")[0].replace(/[0-9a-f]{8}-[0-9a-f-]{27}/gi, "id")} retry-after=${h("retry-after")} limit=${h("x-ratelimit-limit")} remaining=${h("x-ratelimit-remaining")} reset=${h("x-ratelimit-reset")}`);
-      if (attempt >= (isSend ? 6 : 4)) break;
+      if (once || attempt >= (isSend ? 6 : 4)) break;
       const wait = (asked > 0 ? asked * 1000 : 2000 * 2 ** attempt) + Math.random() * 1500;
       if (Date.now() - started + wait > budget) break;
       await new Promise((r) => setTimeout(r, wait));
@@ -58,12 +60,15 @@ export function createApi(token, base = process.env.FAN_API_URL || "https://api.
     return res;
   }
 
+  const listRows = new Map(); // chat rows seen in list reads, so the sweep needs no extra call per chat (see fetchMessages)
+
   async function pages(path, maxPages) {
     const items = [];
     const sep = path.includes("?") ? "&" : "?";
     for (let page = 1; page <= maxPages; page++) {
       const body = await (await call(`${path}${sep}size=${PAGE_SIZE}&page=${page}`)).json();
       items.push(...body.data);
+      if (path.startsWith("/chats?")) for (const chat of body.data) if (chat.user?.uuid) listRows.set(chat.user.uuid, chat);
       if (!body.pagination?.hasMore) return items;
     }
     throw new FanError(0, `${path.split("?")[0]} too long to read in full`);
@@ -79,9 +84,9 @@ export function createApi(token, base = process.env.FAN_API_URL || "https://api.
 
   // 9 Dec 2026 (speed): his chat row (creator flag, lists) is read once per job, not once for each question.
   const chatRows = new Map();
+  const readRow = (userUuid, opts) => call(`/chats?userUuids=${userUuid}&size=1`, {}, opts).then((r) => r.json()).then((b) => b.data?.find((c) => c.user?.uuid === userUuid)); // never another chat's row, 22 Dec 2026
   const rowOf = (userUuid) => {
-    if (!chatRows.has(userUuid))
-      chatRows.set(userUuid, call(`/chats?userUuids=${userUuid}&size=1`).then((r) => r.json()).then((b) => b.data?.find((c) => c.user?.uuid === userUuid) /* never another chat's row, 22 Dec 2026 */).catch((err) => (chatRows.delete(userUuid), Promise.reject(err))));
+    if (!chatRows.has(userUuid)) chatRows.set(userUuid, readRow(userUuid).catch((err) => (chatRows.delete(userUuid), Promise.reject(err))));
     return chatRows.get(userUuid);
   };
 
@@ -89,7 +94,66 @@ export function createApi(token, base = process.env.FAN_API_URL || "https://api.
   let subscribers; // one read per job, shared by the two subscriber lists
   const subscriberChats = () => (subscribers ??= pages("/chats?filter=subscribers", 40));
 
+  // 28 Dec 2026 (a buyer waited 8 minutes): Fanvue's message list and its webhooks ran 5-7 minutes behind while the chat list was live,
+  // so his new message was not there and the job ended with "already answered". `tail` holds what the list does not have yet: the
+  // chat row's last message, what this job sent, and what earlier jobs sent (carry). It goes on top of the newest page until the
+  // list has caught up. The chat row is read once per job, and again on every read only while the list is behind.
+  const live = new Map();
+  const liveState = (fanUuid) => live.get(fanUuid) ?? live.set(fanUuid, { page: [], tail: [], checked: false, unread: 0 }).get(fanUuid);
+  const timeOf = (m) => Date.parse(m?.sentAt ?? "") || 0;
+  const addTail = (st, m) => {
+    if (m?.uuid && !st.tail.some((x) => x.uuid === m.uuid)) st.tail.push(m);
+  };
+  /** The page with the tail on top. A line the list has, or has moved past (he deleted it), leaves the tail. */
+  function onTop(st) {
+    const newest = timeOf(st.page[0]);
+    st.tail = st.tail.filter((m) => !st.page.some((p) => p.uuid === m.uuid) && timeOf(m) > newest - 5000).sort((x, y) => timeOf(y) - timeOf(x));
+    return st.tail.length ? [...st.tail, ...st.page].slice(0, PAGE_SIZE) : st.page;
+  }
+  async function addLive(fanUuid, page, fresh) {
+    if (!Array.isArray(page)) return page;
+    const st = liveState(fanUuid);
+    st.page = page;
+    onTop(st);
+    const again = st.checked && (fresh || st.tail.length > 0);
+    if (!st.checked || again) {
+      // A repeat read never waits out a rate limit: it must not hold up a reply.
+      const row = again ? await readRow(fanUuid, { once: true }).catch(() => null) : listRows.get(fanUuid) ?? (await rowOf(fanUuid).catch(() => null));
+      st.checked = true;
+      const last = row?.lastMessage;
+      if (last?.uuid && timeOf(last) > timeOf(page[0]) && !page.some((m) => m.uuid === last.uuid)) {
+        // appUuid "unknown": the row does not say who typed it, so it never counts as typed by hand.
+        addTail(st, { ...last, type: last.type ?? "SINGLE_RECIPIENT", sender: { uuid: last.senderUuid, ...(last.senderUuid === fanUuid && row.user?.handle ? { handle: row.user.handle } : {}) }, mediaUuids: [], pricing: null, appUuid: "unknown" });
+        st.unread = Number(row.unreadMessagesCount) || 0;
+      }
+    }
+    return onTop(st);
+  }
+  /** Sends one message and keeps it in the tail under the id Fanvue gives it, so it is never missing from what the job reads next. */
+  async function send(fanUuid, body) {
+    const res = await call(`/chats/${fanUuid}/message`, { method: "POST", body: JSON.stringify(body) });
+    const uuid = (await res.json().catch(() => null))?.messageUuid;
+    if (!uuid) return;
+    addTail(liveState(fanUuid), {
+      uuid, text: body.text ?? "", sentAt: new Date().toISOString(), sender: { uuid: "her" }, type: "SINGLE_RECIPIENT", hasMedia: !!body.mediaUuids?.length,
+      mediaUuids: body.mediaUuids ?? [], pricing: body.price ? { USD: { price: body.price } } : null, purchasedAt: null, appUuid: "sent",
+    });
+  }
+
   return {
+    /** True while the message list lacks something the chat list already shows for this fan (or, without a fan, for anyone read so far). */
+    isBehind: (fanUuid) => (fanUuid ? !!live.get(fanUuid)?.tail.length : [...live.values()].some((st) => st.tail.length)),
+    /** What the list lacks now, newest first (kept for the next job, see withUnseen in chat.mjs). */
+    unseen: (fanUuid) => live.get(fanUuid)?.tail ?? [],
+    /** Adds lines an earlier job sent or read that the list may still lack; returns the newest page with them. */
+    carry(fanUuid, messages, lines) {
+      const st = liveState(fanUuid);
+      if (!st.checked || !lines.length) return messages;
+      for (const m of lines) addTail(st, m);
+      return onTop(st);
+    },
+    /** How many messages the chat list counted as unread when it showed a message the list lacks. */
+    unreadCount: (fanUuid) => live.get(fanUuid)?.unread ?? 0,
     /** Runs a send tool with every Fanvue call allowed to wait out 429s until `ms` from now (under the 150 s tool timeout). */
     async patient(ms, fn) {
       patientTools += 1;
@@ -149,12 +213,16 @@ export function createApi(token, base = process.env.FAN_API_URL || "https://api.
     async deleteMessage(fanUuid, messageUuid) {
       await call(`/chats/${fanUuid}/messages/${messageUuid}`, { method: "DELETE" });
     },
-    /** One page, newest first. Pass the oldest uuid seen so far to get the page before it. */
-    async fetchMessages(fanUuid, before) {
+    /**
+     * One page, newest first. Pass the oldest uuid seen so far to get the page before it. The newest page also carries what only the
+     * chat list shows yet (see addLive); `fresh` reads that row again (right before a send).
+     */
+    async fetchMessages(fanUuid, before, { fresh = false } = {}) {
       const anchor = before ? `&beforeMessageUuid=${before}` : "";
       try {
         const res = await call(`/chats/${fanUuid}/messages?size=${PAGE_SIZE}&markAsRead=false${anchor}`);
-        return (await res.json()).data;
+        const page = (await res.json()).data;
+        return before ? page : await addLive(fanUuid, page, fresh);
       } catch (err) {
         // 9 Dec 2026: for the first minutes of a new chat Fanvue answers 404 "Conversation not found" here, while the chat list
         // already has it and sending works. Every job for a new subscriber failed. Its newest message is read from the list instead.
@@ -198,29 +266,23 @@ export function createApi(token, base = process.env.FAN_API_URL || "https://api.
       } catch {}
     },
     async sendText(fanUuid, text) {
-      await call(`/chats/${fanUuid}/message`, { method: "POST", body: JSON.stringify({ text }) });
+      await send(fanUuid, { text });
     },
     /** One photo, free or with a price in cents (minimum 300). */
     async sendPhoto(fanUuid, text, mediaUuid, priceCents) {
-      await call(`/chats/${fanUuid}/message`, {
-        method: "POST",
-        body: JSON.stringify({ text, mediaUuids: [mediaUuid], ...(priceCents ? { price: priceCents } : {}) }),
-      });
+      await send(fanUuid, { text, mediaUuids: [mediaUuid], ...(priceCents ? { price: priceCents } : {}) });
     },
     /** Several photos in one paid message (price in cents, minimum 300) with one free preview. */
     async sendPpvPack(fanUuid, text, mediaUuids, previewUuid, priceCents) {
-      await call(`/chats/${fanUuid}/message`, {
-        method: "POST",
-        body: JSON.stringify({ text, mediaUuids, mediaPreviewUuid: previewUuid, price: priceCents }),
-      });
+      await send(fanUuid, { text, mediaUuids, mediaPreviewUuid: previewUuid, price: priceCents });
     },
     /** Several photos in one free message. */
     async sendPhotos(fanUuid, text, mediaUuids) {
-      await call(`/chats/${fanUuid}/message`, { method: "POST", body: JSON.stringify({ text, mediaUuids }) });
+      await send(fanUuid, { text, mediaUuids });
     },
     /** One voice note: audio media with no text. Upload it with uploadAudio first and wait until it is ready. */
     async sendVoice(fanUuid, mediaUuid) {
-      await call(`/chats/${fanUuid}/message`, { method: "POST", body: JSON.stringify({ mediaUuids: [mediaUuid] }) });
+      await send(fanUuid, { mediaUuids: [mediaUuid] });
     },
     /**
      * Uploads audio bytes to the vault (needs the write:media scope) and returns the mediaUuid once Fanvue has processed it.
@@ -293,6 +355,13 @@ export function createApi(token, base = process.env.FAN_API_URL || "https://api.
       return chats
         .filter((chat) => chat.unreadMessagesCount > 0 || chat.lastMessage?.senderRole === "FAN")
         .map((chat) => ({ uuid: chat.user.uuid, lists: (chat.customLists ?? []).map((l) => l.uuid) }));
+    },
+    /** The chats with the newest messages where he wrote last, from one read of the live chat list (28 Dec 2026). */
+    async listLatestWaiting() {
+      const chats = await pages("/chats?filter=exclude_creators", 1);
+      return chats
+        .filter((chat) => chat.lastMessage?.uuid && chat.lastMessage.senderUuid === chat.user?.uuid && !isAutomatedOrBroadcast({ type: "", ...chat.lastMessage }))
+        .map((chat) => ({ uuid: chat.user.uuid, newest: chat.lastMessage.uuid, lists: (chat.customLists ?? []).map((l) => l.uuid) }));
     },
     /** Every non-creator chat with the custom lists the fan is on, and when the last message was sent and by whom. */
     async listAllFans() {
