@@ -33,7 +33,7 @@ import { replacementDue, withReplacement, ignoreLiftDue,
 } from "./chat.mjs";
 import { withTypo } from "./typo.mjs";
 import { MAX_VOICE_WORDS, speak, spokenText, voiceName, wordCount } from "./voice.mjs";
-import { lockNag, LEVEL_WORDS, askCovered, cleanWants, atTier, tierName, poolShows, saysBusy, RETRY_AFTER_JOIN_DAYS, FREE_PER_DAY, VIP_FREE_PER_DAY, isSelfieFolder, packRefusal, buildPool, poolForFan, isFirstBuyer, freeTalkRun, sincePaidRun, lockedStall, stallDue, priceAnswers, poolItem, MAX_FREE_STREAK, VIP_MAX_FREE_STREAK, FREE_PER_HOUR, VIP_FREE_PER_HOUR, notBuyingRefusal, paidCandidates, photoRefusal, priceAnchorUsd, pickSet, pickPhoto, profileText, salesHistory, spentRefusal, turnsAwayMoney, sendsHimAway, saysGoodbye, raisesPaying, saysCannotPay, saysLoss, begsFreeUnlock, explainsUnlock, unlockExplanations, mentionsTip, tipInvites, hasTipped, asksForSelfie, rescueDue, freeWarmed, cannotOpen, explainsPayment, payExplanations } from "./sales.mjs";
+import { lockNag, LEVEL_WORDS, askCovered, cleanWants, atTier, tierName, poolShows, saysBusy, RETRY_AFTER_JOIN_DAYS, FREE_PER_DAY, VIP_FREE_PER_DAY, isSelfieFolder, buildPool, poolForFan, isFirstBuyer, freeTalkRun, sincePaidRun, lockedStall, stallDue, priceAnswers, poolItem, MAX_FREE_STREAK, VIP_MAX_FREE_STREAK, FREE_PER_HOUR, VIP_FREE_PER_HOUR, notBuyingRefusal, paidCandidates, photoRefusal, priceAnchorUsd, pickSet, pickPhoto, profileText, salesHistory, spentRefusal, turnsAwayMoney, sendsHimAway, saysGoodbye, raisesPaying, saysCannotPay, saysLoss, begsFreeUnlock, explainsUnlock, unlockExplanations, mentionsTip, tipInvites, hasTipped, asksForSelfie, rescueDue, freeWarmed, cannotOpen, explainsPayment, payExplanations } from "./sales.mjs";
 
 const none = { type: "object", properties: {}, additionalProperties: false };
 
@@ -95,7 +95,7 @@ export const TOOLS = [
         text: { type: "string", description: "One short line that says nothing about what is in the photo." },
         price_usd: { type: "integer", minimum: 3, description: "Only for kind paid, on the second call, after you saw the picked photo. No upper limit: the most you judge he will pay for exactly that photo." },
         nude: { type: "boolean", description: "True only if the chat already promised him a nude." },
-        level: { type: "string", enum: ["dressed", "half", "nude", "highest"], description: "Only for kind paid: the price level folder to pick from, lowest to highest: dressed (PPV dressed), half (PPV half-dressed), nude (PPV no-dressed), highest (PPV highest price). Judge it from the situation: what he asked for, how hot he is, what he paid before. A fan who never paid gets the cheaper first-unlock photos whatever you pass. Pass the same value on both calls." },
+        level: { type: "string", enum: ["dressed", "half", "nude", "highest"], description: "Only for kind paid: the price level folder to pick from, lowest to highest: dressed (PPV dressed), half (PPV half-dressed), nude (PPV no-dressed), highest (PPV highest price). Judge it from the situation: what he asked for, how hot he is, what he paid before. A fan who never paid gets the cheaper first-unlock photos, unless you pass half, nude or highest because he shows he could spend more. Pass the same value on both calls." },
         wants: { type: "array", maxItems: 3, items: { type: "string" }, description: "What he asked to see, as one to three plain English keywords (for example \"ass\", \"breasts\", \"face\", \"wet\", \"lingerie\", \"legs\", \"kitchen\"). Leave out when he asked for nothing specific." },
         his_ask: { type: "string", description: "Only for kind paid to a fan who never paid (above all a newcomer in his first day): if he asked to see you, said yes to your tease, got hot or showed he means to pay or unlock, in words the system missed, copy those exact words of his here. Leave out when he is only chatting." },
         his_seen: { type: "string", description: "Only for kind free to a fan who has bought: when he says he has already seen this, that the photo he just got or paid for is like one he had, or that it shows nothing new, copy those exact words of his here. A different free photo then goes out as your make-good, also right after a purchase: do it in this reply, before anything priced, with a short playful caption in his language (like \"and what about this one?\"). Never argue that it was different. Once per purchase." },
@@ -115,6 +115,7 @@ export const TOOLS = [
         price_usd: { type: "integer", minimum: 5, description: "Price of the whole pack, on the second call, after you saw the picked pack. No upper limit: the most you judge he will pay for it." },
         nude: { type: "boolean", description: "True only if the chat already promised him a nude." },
         wants: { type: "array", maxItems: 3, items: { type: "string" }, description: "What he asked to see, as one to three plain English keywords. Leave out when he asked for nothing specific." },
+        his_ask: { type: "string", description: "Only for a fan who never paid: his exact words when he asked to see you, said yes to your tease, got hot or showed he means to pay, in words the system missed." },
       },
       required: ["text"],
       additionalProperties: false,
@@ -378,7 +379,7 @@ const EARLY_PAID =
   "Not sent: he has written two messages or fewer, shown no heat, asked for nothing, and has had no free photo from you yet. A lock on plain talk this early " +
   "reads like a vending machine and nobody bought one. Connect first: answer him in your own words, with one piece of you and something easy for him to answer. " +
   "The moment he asks to see you, talks about paying or the chat turns hot, the small first unlock goes out in that reply. " +
-  "Judge him yourself from his own words, not from a word list: if he wants to see you or is hot in any way he says it (\"can I see you\", \"send it\", a yes to your tease, a dirty line, \"good girl\", 😏🔥), call send_photo again now and it goes out, a never-paid fan's first unlock at $3-5, with a caption that answers him. Never tease a photo again without sending it.";
+  "Judge him yourself from his own words, not from a word list: if he wants to see you or is hot in any way he says it (\"can I see you\", \"send it\", a yes to your tease, a dirty line, \"good girl\", 😏🔥), call send_photo again now and it goes out, a never-paid fan's first unlock usually at $3-5, with a caption that answers him. Never tease a photo again without sending it.";
 // Owner, 10 Dec 2026 (newcomer funnel, 215 fans since 1 Dec): an offer after a light fan's 3rd-4th message ended 15 of 16 such chats,
 // and the three newcomers who bought had each written 16-18 messages first. A never-paid fan who only makes small talk (no ask, no
 // paying talk, no heat, no yes to her tease) gets no paid photo until he has written LIGHT_FAN_MIN_MESSAGES messages AND answered a
@@ -397,13 +398,13 @@ const LIGHT_FAN_WAIT =
   "reacted to a free photo of yours; if he has had none, a free photo with a playful line (send_photo kind free) is your next move when it fits. " +
   "The moment he asks to see you, talks about paying, says yes to your tease or the chat turns hot, the small first unlock goes out in that reply: " +
   "if he did that in words the system missed, call send_photo again with his exact words in his_ask and it goes out.";
-// Owner, 6 Dec 2026: a first offer to a fan who never paid is $3-5. In three days nine first offers of $6-9 went to new fans within
+// Owner, 29 Dec 2026: no wall for any fan, VIP or not: $3-5 is the usual first unlock, a higher one goes out when the model judges he
+// could spend more. Behind the usual price: owner, 6 Dec 2026, a first offer to a fan who never paid is $3-5. In three days nine first offers of $6-9 went to new fans within
 // minutes and none was bought; the $3 one was bought in 90 seconds and its buyer took the next step. The price climbs after his first buy.
 const FIRST_UNLOCK_MAX_USD = 5;
-const firstUnlockPrice = (priceUsd) =>
-  `Not sent: he has never paid you, and $${priceUsd} is too much for a first unlock. The first one is $3 to $${FIRST_UNLOCK_MAX_USD}: ` +
-  "first offers above that stayed locked every time, small ones were bought within minutes and the next step sold higher. " +
-  `Call it again with the same nude, wants and caption and a price_usd of 3 to ${FIRST_UNLOCK_MAX_USD}. From his first purchase on there is no limit.`;
+const FIRST_UNLOCK_TEXT =
+  `He has never paid you. The usual first unlock is one single at $3 to $${FIRST_UNLOCK_MAX_USD}: small ones were bought within minutes, higher ones mostly stayed locked. ` +
+  "It is a habit, not a limit: when he shows he could spend more (he names a price or offers money, asks for the boldest or for a lot, says money is no problem), price it higher.";
 // Owner, 12 Dec 2026 (6 h review: a fan who had paid $3 once got about 11 singles at $3 in 40 minutes, none opened): once he has paid,
 // the $3-5 first-unlock band is over. A paid single at $5 or less is held once; one whole set at $8-10 or a single above $5 fits.
 const PAID_FAN_LADDER_TEXT =
@@ -424,7 +425,7 @@ const CHAT_CACHE_MS = 5_000; // one chat read serves the guards of one draft (9 
 const HOT_NO_OFFER =
   "Not sent: he is hot right now (read his last lines), your last offer is not sitting unopened, and you are answering in words only. As soon as the chat turns hot we try to sell, a new fan included: " +
   "call send_photo kind paid NOW, before any send_reply, with a few words that answer what he just said as its caption " +
-  "(a fan who never paid: one single at $3-5; a buyer: at or above his level). If you judge it is not the moment (he is sad, cannot pay, is leaving, or the heat is not about you), or the photo tool refuses, call send_reply again and it goes out.";
+  "(a fan who never paid: usually one single at $3-5; a buyer: at or above his level). If you judge it is not the moment (he is sad, cannot pay, is leaving, or the heat is not about you), or the photo tool refuses, call send_reply again and it goes out.";
 // Owner, 16 Dec 2026: "when an incomer comes (follower or subscriber) we don't sell for the first 24 hours, we wait to get to know
 // each other, engage, connect. But there shouldn't be a hard rule: if someone wants to see us or intends it, we could sell." And
 // "the autoreplier should be smart". A never-paid fan in his first day gets no paid step while he only chats; his own ask, paying
@@ -1323,7 +1324,7 @@ export class JobTools {
       }
     }
     if (await this.#photoAskOpen()) lines.push("He asked to see you and there are photos for him: answer his ask with a photo (send_photo or send_ppv_pack, your words as its caption), called before any send_reply.");
-    else if (await this.#hotOpen()) lines.push("He is hot right now and your last offer is not sitting unopened: as soon as the chat turns hot we try to sell, so do it in this reply. Call send_photo kind paid first, before any send_reply, with a few words answering him as its caption (a fan who never paid: one single at $3-5; a buyer: at or above his level). Words only if he is sad, cannot pay or is leaving.");
+    else if (await this.#hotOpen()) lines.push("He is hot right now and your last offer is not sitting unopened: as soon as the chat turns hot we try to sell, so do it in this reply. Call send_photo kind paid first, before any send_reply, with a few words answering him as its caption (a fan who never paid: usually one single at $3-5; a buyer: at or above his level). Words only if he is sad, cannot pay or is leaving.");
     else if (await this.#gettingToKnow())
       lines.push(`He arrived less than a day ago, has never paid and is only chatting: today is for engaging him, connecting and being close to him. No paid photo and no hint at one; answer him, ask about him, give him a piece of you, flirt lightly, ${paced ? "no free photo yet, words only" : "a free photo where it fits"}. The moment he asks to see you, gets hot or shows he means to pay, the small first unlock ($3-5) goes out in that reply (put his exact words in his_ask if the system missed them).`);
     else if (!this.vip) {
@@ -2396,6 +2397,26 @@ export class JobTools {
     return ok(`Gift sent unlocked, one photo from ${tierName(photo.tier)}.${photo.shows ? ` It shows: ${photo.shows}.` : ""} No new offer in this reply.`);
   }
 
+  /** The holds on when anything priced may go out, shared by a single and a set: goodbye, loss, light fan, first day, free ones first. */
+  async #paidTooSoon(args) {
+    // Owner, 10 Dec 2026: held once, like the 10-minute rule: the model judges whether he asked or is hot in his own words.
+    // The model's own reading that he asked, in his real words, counts as his ask for the rest of this reply.
+    if (args.his_ask && (await this.#quotesHisAsk(args.his_ask))) this.hisAsked = true;
+    if (this.#leaving(await this.readChat(SALES_HISTORY_MESSAGES))) return refuse(GOODBYE_NO_LOCK);
+    if (this.#grieving(await this.readChat(SALES_HISTORY_MESSAGES))) return refuse(LOSS_NO_LOCK);
+    const early = await this.#tooEarlyForPaid();
+    // Owner, 10 Dec 2026 (newcomer funnel): the light-fan wait is a wall, not a nudge; the 2-message rule stays held once.
+    if (early === "light" && !(await this.#quotesHisAsk(args.his_ask))) return refuse(LIGHT_FAN_WAIT);
+    // Owner, 16 Dec 2026: a quiet newcomer's first day is for getting to know each other; his own words open it.
+    if ((await this.#gettingToKnow()) && !(await this.#quotesHisAsk(args.his_ask))) return refuse(GET_TO_KNOW);
+    if (!this.freeFirstTold && (await this.#freeFirst())) return this.#freeFirstOnce();
+    if (early === "early" && !this.earlyPaidNudged) {
+      this.earlyPaidNudged = true;
+      return refuse(EARLY_PAID);
+    }
+    return null;
+  }
+
   /** Several paid photos in one message with one free preview. Same gates as a paid photo; wider price range. */
   async #sendPack(args) {
     const { api, fanUuid, rules } = this;
@@ -2403,6 +2424,9 @@ export class JobTools {
     if (this.noSale) return refuse("He is sold nothing after a refund or chargeback: no paid photo. Stop here.");
     if (this.noOffers) return refuse("He asked you not to sell to him: no paid photo. Stop here.");
     if (this.thanks) return refuse("No paid photo in a thank-you for his tip: the next offer waits until he flirts again. Stop here.");
+    // Owner, 29 Dec 2026: sets are open to every fan, so for a quiet newcomer they wait exactly as a single does.
+    const wait = await this.#paidTooSoon(args);
+    if (wait) return wait;
     const priceUsd = args.price_usd === undefined ? undefined : Number(args.price_usd);
     const want = JSON.stringify({ nude: args.nude === true, wants: cleanWants(args.wants) });
     const ready = this.picked?.kind === "pack" && this.picked.want === want ? this.picked : null;
@@ -2431,8 +2455,9 @@ export class JobTools {
     if (this.#grieving(messages)) return refuse(LOSS_NO_LOCK);
     const history = await this.#history(messages);
     const firstBuyer = isFirstBuyer(await api.getFanInsights(fanUuid).catch(() => null), history, this.vip);
-    // Same waiting time as a single paid photo (no open-offer limit since 19 Nov 2026); never a pack as his first offer.
-    const refusal = photoRefusal("pack", history, this.now(), rules.minPriceUsd, rules, firstBuyer) ?? packRefusal(history, priceUsd, null, this.now()) ?? (ready ? this.#paidHold(messages, history, text, priceUsd) ?? this.#cheapHold(history, priceUsd) : null);
+    history.firstBuyer = firstBuyer;
+    // Same waiting time as a single paid photo (no open-offer limit since 19 Nov 2026).
+    const refusal = photoRefusal("pack", history, this.now(), rules.minPriceUsd, rules, firstBuyer) ?? (ready ? this.#paidHold(messages, history, text, priceUsd) ?? this.#cheapHold(history, priceUsd) : null);
     if (refusal) return refuse(refusal);
     const pool = await this.#getPool();
     if (ready) return this.#sendPicked(ready, text, priceUsd, pool);
@@ -2508,22 +2533,9 @@ export class JobTools {
     if (this.noSale && kind === "paid") return refuse("He is sold nothing after a refund or chargeback: no paid photo. Stop here.");
     if (this.noOffers && kind === "paid") return refuse("He asked you not to sell to him: no paid photo. Stop here.");
     if (this.thanks && kind === "paid") return refuse("No paid photo in a thank-you for his tip: the next offer waits until he flirts again. Stop here.");
-    // Owner, 10 Dec 2026: held once, like the 10-minute rule: the model judges whether he asked or is hot in his own words.
     if (kind === "paid" && !this.strangeTest) {
-      // The model's own reading that he asked, in his real words, counts as his ask for the rest of this reply.
-      if (args.his_ask && (await this.#quotesHisAsk(args.his_ask))) this.hisAsked = true;
-      if (this.#leaving(await this.readChat(SALES_HISTORY_MESSAGES))) return refuse(GOODBYE_NO_LOCK);
-      if (this.#grieving(await this.readChat(SALES_HISTORY_MESSAGES))) return refuse(LOSS_NO_LOCK);
-      const early = await this.#tooEarlyForPaid();
-      // Owner, 10 Dec 2026 (newcomer funnel): the light-fan wait is a wall, not a nudge; the 2-message rule stays held once.
-      if (early === "light" && !(await this.#quotesHisAsk(args.his_ask))) return refuse(LIGHT_FAN_WAIT);
-      // Owner, 16 Dec 2026: a quiet newcomer's first day is for getting to know each other; his own words open it.
-      if ((await this.#gettingToKnow()) && !(await this.#quotesHisAsk(args.his_ask))) return refuse(GET_TO_KNOW);
-      if (!this.freeFirstTold && (await this.#freeFirst())) return this.#freeFirstOnce();
-      if (early === "early" && !this.earlyPaidNudged) {
-        this.earlyPaidNudged = true;
-        return refuse(EARLY_PAID);
-      }
+      const wait = await this.#paidTooSoon(args);
+      if (wait) return wait;
     }
     const priceUsd = args.price_usd === undefined ? undefined : Number(args.price_usd);
     if (isHandedOver(await api.getNotes(fanUuid), this.now())) return refuse("This chat is with a person. Stop here.");
@@ -2571,7 +2583,6 @@ export class JobTools {
     const ready = kind === "paid" && this.picked?.kind === "photo" && this.picked.want === want && !history.seen.has(this.picked.uuid) ? this.picked : null;
     const refusal = photoRefusal(kind, history, this.now(), kind === "paid" && !ready ? rules.minPriceUsd : priceUsd, rules, firstBuyer);
     if (refusal) return refuse(refusal);
-    if (ready && firstBuyer && priceUsd > FIRST_UNLOCK_MAX_USD) return refuse(firstUnlockPrice(priceUsd));
     history.firstBuyer = firstBuyer;
     history.paidBefore = history.bought > 0 || (insights?.spending?.total?.netTotal ?? 0) > 0;
     if (ready) {
@@ -2586,7 +2597,7 @@ export class JobTools {
     // Owner, 29 Nov 2026: "we shouldn't say that we don't have; we should send a similar one and always try to sell". When nothing he
     // could get now answers the ask, the closest photo goes out (pickPhoto picks it) and the result says it is the closest, so the
     // caption never claims it is exactly what he asked for.
-    const covered = pool && (args.nude === true || wants.length) ? askCovered(pool, kind, history, buyer, args.nude === true, wants) : null;
+    const covered = pool && (args.nude === true || wants.length) ? askCovered(pool, kind, history, buyer, args.nude === true, wants, args.level) : null;
     const missed = covered && (!covered.nude || !covered.wants) ? (!covered.nude ? "fully nude" : wants.join(", ")) : "";
     const photo = pool && pickPhoto(pool, kind, history, args.nude === true, this.random, buyer, wants, args.level);
     if (!photo)
@@ -2628,7 +2639,7 @@ export class JobTools {
       suggested.length ? `Fanvue's own suggested price: ${pack ? `$${sum} for the photos together (${suggested.map((n) => `$${n}`).join(", ")})` : `$${suggested[0]}`}. A reference from the platform, not a ceiling.` : "",
       history.offers?.length ? `His answers to your prices (newest first): ${priceAnswers(history.offers, this.now())}.` : "He has had no paid offer from you yet.",
       history.lastBought ? `He paid $${history.lastBought.usd}${history.lastBought.count > 1 ? ` for ${history.lastBought.count} photos` : ""} last.` : "",
-      history.firstBuyer && !pack ? `He has never paid you: this first unlock is $3 to $${FIRST_UNLOCK_MAX_USD} (a higher price is refused); the price climbs from his first purchase on.` : "",
+      history.firstBuyer ? FIRST_UNLOCK_TEXT : "",
       history.paidBefore && !pack ? PAID_FAN_LADDER_TEXT : "",
       `Now price exactly this ${pack ? "pack" : "photo"} (rule 62): the most you judge he will pay, with no ceiling. Quick unlocks with no word about money mean higher than his last price, by a step he will still take: singles under about $10 a few dollars, above that about a third, double only for a clearly bolder photo he just asked for while hot (a leap far past it stays locked); bolder content, a closer match to what he asked for, more heat and signs of money push it higher still; only a fresh price objection, a budget hint or locked offers bring it down. Then call ${pack ? "send_ppv_pack" : "send_photo kind paid"} with the same nude and wants, your caption and price_usd: that sends exactly this one.`,
     ];
@@ -2669,7 +2680,7 @@ export class JobTools {
     // missed "can i see u rn" and a "yes please" to her own tease. The rule is now held once: the model judges him and its second call goes.
     if (!this.newFanLockNudged && !this.vip && !history.payIntent && !history.photoAsk && !hotNow && messages.length < SALES_HISTORY_MESSAGES && this.now() - firstHis < NEW_FAN_LOCK_WAIT_MS) {
       this.newFanLockNudged = true;
-      return "Not sent yet: he started writing to you only minutes ago. A lock on plain small talk reads like a vending machine. Judge him yourself from his own words, not from a word list: if he wants to see you or is hot in any way he says it (\"can I see you\", \"send it\", a yes to your tease, a dirty line, \"good girl\", 😏🔥), call send_photo again now and it goes out, a never-paid fan's first unlock at $3-5, with a caption that answers him. Never tease a photo again without sending it. If he is only chatting, talk with him first: answer him, give him a piece of you, flirt back.";
+      return "Not sent yet: he started writing to you only minutes ago. A lock on plain small talk reads like a vending machine. Judge him yourself from his own words, not from a word list: if he wants to see you or is hot in any way he says it (\"can I see you\", \"send it\", a yes to your tease, a dirty line, \"good girl\", 😏🔥), call send_photo again now and it goes out, a never-paid fan's first unlock usually at $3-5, with a caption that answers him. Never tease a photo again without sending it. If he is only chatting, talk with him first: answer him, give him a piece of you, flirt back.";
     }
     // He asked her something (not for a photo or a price): the lock is not the answer. Refused once.
     // Owner, 7 Dec 2026 (compact-wildcat-362 asked something explicit and got "I'll keep that a mystery"): an explicit question is heat.

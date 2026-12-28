@@ -36,21 +36,8 @@ export const RETRY_AFTER_JOIN_DAYS = 3;
 // He says he is busy, at work or leaving (review, 28 Nov 2026: locks went out on "guests are arriving, later" and during a work shift).
 const BUSY = /\b(at work|working (?:now|rn|atm)|busy(?: now| rn| atm)?|talk (?:to (?:you|u) )?later|ttyl|brb|na poslu sam|na poslu|radim (?:sad|trenutno|jos|još)|zauzet\w*|kasnije (?:cemo|ćemo|se cujemo|se čujemo)|javim se|javicu se|javit cu se|dolaze mi gosti|gosti (?:mi )?(?:dolaze|stizu|stižu)|bin (?:bei|auf) der arbeit|bis sp[aä]ter|sono al lavoro|a dopo|estoy trabajando|luego hablamos|sunt la munca)\b/i;
 export const saysBusy = (fanText) => BUSY.test(String(fanText ?? "").normalize("NFC"));
-// Review after the 27 Nov fixes: non-VIP low spenders left $5-7 packs of 4 locked; packs sold to the VIP. A non-VIP gets singles until
-// he has bought in this chat. Owner, 29 Nov 2026: no price caps at all (the $5 first-offer cap and the pack-over-single cap are gone).
-
-/** Packs need a VIP or a fan who bought in this chat. */
-export const packsAllowed = (h) => Boolean(h.vip) || (h.bought ?? 0) > 0;
-
-/** Why a pack at this price may not go out (on top of photoRefusal), or null when it may. */
-export function packRefusal(h, priceUsd, count = null, now = null) {
-  // Owner, 29 Nov 2026: "there shouldn't be any limit ... the price should go up even $10, $20, $30, $200, $400 if we feel the buyer
-  // will pay". No price cap on packs any more (the post-purchase cap and the cap over his last single are gone); the model prices.
-  if (h.vip) return null;
-  if (!packsAllowed(h))
-    return "He has not bought anything in this chat yet. No pack: packs of locked photos stay unopened for fans like him. Send one paid single instead (send_photo kind paid, his own words as the caption).";
-  return null;
-}
+// Owner, 29 Dec 2026: high offers are not only for VIPs. A set, a bold level or a high price may go to any fan the model judges could
+// spend more; VIP is about time and attention, never about price. (The "sets only for VIPs and buyers" wall of 27 Nov is gone.)
 
 // Owner, 27 Nov 2026 ("this should never happen again", "our most important part is selling"): a fan asked what he gets if he pays for
 // 1-3 months and heard "you don't need to pay anything"; hot fans were told to go to sleep. These checks run on every reply, in code.
@@ -329,9 +316,11 @@ async function selfieFolderMedia(api) {
 
 
 /** The single paid photos he can still be sold, all from "ppv": never offered first, then ones he was offered and never bought. */
-export function paidCandidates(pool, h, vip) {
+export function paidCandidates(pool, h, vip, level) {
+  // Owner, 29 Dec 2026: a never-paid fan who could spend more may get a bolder level at once, when the model names it.
+  const starter = (h.firstBuyer ?? (!vip && !h.bought)) && !((tierOf(level) ?? 0) >= 3);
   // Owner, 26 Dec 2026: a fan who never paid is offered the "ppv_first_ones_cheaper" photos first; after a purchase, only "ppv".
-  if (h.firstBuyer ?? (!vip && !h.bought)) {
+  if (starter) {
     const cheap = (pool.cheap ?? []).filter((p) => !h.seen.has(p.uuid));
     const fresh = cheap.filter((p) => !h.offeredBefore.has(p.uuid));
     if (cheap.length) return fresh.length ? fresh : cheap;
@@ -339,7 +328,7 @@ export function paidCandidates(pool, h, vip) {
   // Never offered first; then paid photos he was offered before and never bought (owner, 26 Nov 2026).
   let ppv = pool.ppv.filter((p) => !h.seen.has(p.uuid));
   // A fan who never paid and has no cheaper one left gets the lowest level there is (owner, 29 Dec 2026).
-  if (h.firstBuyer ?? (!vip && !h.bought)) ppv = atTier(ppv, 1);
+  if (starter) ppv = atTier(ppv, 1);
   const neverOffered = ppv.filter((p) => !h.offeredBefore.has(p.uuid));
   if (neverOffered.length) return neverOffered;
   return ppv; // owner, 3 Dec 2026: no warm-up folder top-up any more
@@ -621,7 +610,7 @@ export function apartFromRecent(candidates, pool, h) {
 /** A random photo he has not seen. A paid photo he never opened may be offered again as a paid one. */
 export function pickPhoto(pool, kind, h, nude, random, vip = false, wants = [], level) {
   const candidates = apartFromRecent(
-    kind === "paid" ? paidCandidates(pool, h, vip) : pool.free.filter((p) => !h.seen.has(p.uuid) && !h.offeredBefore.has(p.uuid)),
+    kind === "paid" ? paidCandidates(pool, h, vip, level) : pool.free.filter((p) => !h.seen.has(p.uuid) && !h.offeredBefore.has(p.uuid)),
     pool,
     h,
   );
@@ -646,8 +635,8 @@ export function pickPhoto(pool, kind, h, nude, random, vip = false, wants = [], 
 }
 
 /** Whether a photo he could get now answers the ask: { nude, wants } say which part is covered by at least one candidate. */
-export function askCovered(pool, kind, h, vip, nude, wants = []) {
-  const candidates = kind === "paid" ? paidCandidates(pool, h, vip) : pool.free.filter((p) => !h.seen.has(p.uuid) && !h.offeredBefore.has(p.uuid));
+export function askCovered(pool, kind, h, vip, nude, wants = [], level) {
+  const candidates = kind === "paid" ? paidCandidates(pool, h, vip, level) : pool.free.filter((p) => !h.seen.has(p.uuid) && !h.offeredBefore.has(p.uuid));
   const base = nude ? candidates.filter((p) => p.nude) : candidates;
   return { nude: !nude || base.length > 0, wants: !wants.length || (base.length ? base : candidates).some((p) => wantScore(p, wants) > 0) };
 }
