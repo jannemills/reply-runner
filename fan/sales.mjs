@@ -213,19 +213,58 @@ export async function freshFolderMedia(api) {
 
 export const FIRST_PPV_FOLDER = "ppv_first_ones_cheaper";
 
+/**
+ * Owner, 29 Dec 2026: the paid singles sit in one folder per price level, lowest first: "PPV first_ones_cheaper", "PPV dressed",
+ * "PPV half-dressed", "PPV no-dressed", "PPV highest price". The "ppv N (...)" set folders are not part of this.
+ */
+export const PPV_LEVELS = [
+  { tier: 1, key: "first", name: "PPV first_ones_cheaper", match: /^ppv[\s_-]+first/i },
+  { tier: 2, key: "dressed", name: "PPV dressed", match: /^ppv[\s_-]+dressed$/i },
+  { tier: 3, key: "half", name: "PPV half-dressed", match: /^ppv[\s_-]+half[\s_-]?dressed$/i },
+  { tier: 4, key: "nude", name: "PPV no-dressed", match: /^ppv[\s_-]+(no|not|un)[\s_-]?dressed$/i },
+  { tier: 5, key: "highest", name: "PPV highest price", match: /^(ppv[\s_-]+highest.*|ppv)$/i },
+];
+export const tierOf = (key) => PPV_LEVELS.find((l) => l.key === key)?.tier ?? null;
+export const tierName = (tier) => PPV_LEVELS.find((l) => l.tier === tier)?.name ?? "";
+
+/** The photos of the price level asked for, or of the nearest level that has one (the lower one on a tie). */
+export function atTier(list, tier) {
+  if (!list.length) return list;
+  const best = list.map((p) => p.tier ?? 5).sort((a, b) => Math.abs(a - tier) - Math.abs(b - tier) || a - b)[0];
+  return list.filter((p) => (p.tier ?? 5) === best);
+}
+
+/** The media of each price level. A level folder that is listed must be readable; with none listed, the old "ppv" names are read. */
+async function ppvLevelMedia(api) {
+  const folders = await Promise.resolve().then(() => api.listFolders()).catch(() => []);
+  const found = [];
+  for (const f of folders ?? []) {
+    const level = PPV_LEVELS.find((l) => l.match.test(String(f.name ?? "").trim()));
+    if (level) found.push({ tier: level.tier, folder: f.name });
+  }
+  if (found.length) return Promise.all(found.map(async ({ tier, folder }) => ({ tier, media: await api.listFolderMedia(folder) })));
+  const [ppv, cheap] = await Promise.all([api.listFolderMedia("ppv"), api.listFolderMedia(FIRST_PPV_FOLDER).catch(() => [])]);
+  return [{ tier: 5, media: ppv }, { tier: 1, media: cheap }];
+}
+
 /** The photos the sell phase may use: ready images in the vault folders "free" and "ppv", minus the "AI Images" folder. */
 export async function buildPool(api) {
-  const [free, ppv, cheap, ai, posted, scheduled] = await Promise.all([
+  const [free, levels, ai, posted, scheduled] = await Promise.all([
     api.listFolderMedia("free"),
-    api.listFolderMedia("ppv"),
-    // Owner, 26 Dec 2026: the cheaper paid singles for a fan's first unlock. Optional.
-    api.listFolderMedia(FIRST_PPV_FOLDER).catch(() => []),
+    ppvLevelMedia(api),
     // Owner may delete or rename optional folders (6 Nov 2026: optional folders were gone and a 404 there
-    // broke the whole pool, so no fan got any photo for hours). Only "free" and "ppv" are required.
+    // broke the whole pool, so no fan got any photo for hours). Only "free" and the paid level folders are required.
     api.listFolderMedia("AI Images").catch(() => []),
     api.listPostedMedia(),
     api.listScheduledMassMedia(),
   ]);
+  // Highest level first, so a photo sitting in two level folders counts at the higher one.
+  const ranked = [...levels].sort((a, b) => b.tier - a.tier);
+  const tiers = new Map();
+  for (const l of ranked) for (const m of l.media) if (!tiers.has(m.uuid)) tiers.set(m.uuid, { tier: l.tier, media: m });
+  const paid = [...tiers.values()];
+  const ppv = paid.filter((p) => p.tier > 1).map((p) => p.media);
+  const cheap = paid.filter((p) => p.tier === 1).map((p) => p.media);
   const skip = new Set([...ai.map((m) => m.uuid), ...posted, ...scheduled]);
   // Owner, 24 Nov 2026: a vault folder named "free <date>" (e.g. "free 23.11") holds new, fresh photos for free sends; they go out
   // before the older "free" folder (pickPhoto prefers `fresh`). Optional: a missing or unreadable folder changes nothing.
@@ -245,7 +284,7 @@ export async function buildPool(api) {
   // never priced, whatever other folder it is also in (one that is also in "ppv" so goes out neither way). Supersedes the 6 Nov VIP
   // fallback to free photos.
   const givenFree = new Set([...free, ...freshMedia.flat(), ...selfies.flat()].map((m) => m.uuid));
-  const paidOnly = (list) => poolFrom(list, skip).filter((p) => !givenFree.has(p.uuid));
+  const paidOnly = (list) => poolFrom(list, skip).filter((p) => !givenFree.has(p.uuid)).map((p) => ({ ...p, tier: tiers.get(p.uuid)?.tier }));
   const ppvPool = paidOnly(ppv);
   const sets = setFolders
     .map(({ label, folder, media }) => {
@@ -254,7 +293,7 @@ export async function buildPool(api) {
       return { label, folder, preview, photos: items.filter((p) => p !== preview) };
     })
     .filter((s) => s.photos.length);
-  // Owner, 3 Dec 2026: no top-up from the warm-up folders any more (VIP_EXTRA_FOLDERS); "ppv" singles and the sets are all that is sold.
+  // Owner, 3 Dec 2026: no top-up from the warm-up folders any more (VIP_EXTRA_FOLDERS); the level singles and the sets are all that is sold.
   return { free: [...fresh, ...freeFrom(free).filter((p) => !freshIds.has(p.uuid))], ppv: ppvPool, cheap: paidOnly(cheap), vipExtra: [], ppvIds, sets, setIds };
 }
 
@@ -298,7 +337,9 @@ export function paidCandidates(pool, h, vip) {
     if (cheap.length) return fresh.length ? fresh : cheap;
   }
   // Never offered first; then paid photos he was offered before and never bought (owner, 26 Nov 2026).
-  const ppv = pool.ppv.filter((p) => !h.seen.has(p.uuid));
+  let ppv = pool.ppv.filter((p) => !h.seen.has(p.uuid));
+  // A fan who never paid and has no cheaper one left gets the lowest level there is (owner, 29 Dec 2026).
+  if (h.firstBuyer ?? (!vip && !h.bought)) ppv = atTier(ppv, 1);
   const neverOffered = ppv.filter((p) => !h.offeredBefore.has(p.uuid));
   if (neverOffered.length) return neverOffered;
   return ppv; // owner, 3 Dec 2026: no warm-up folder top-up any more
@@ -578,7 +619,7 @@ export function apartFromRecent(candidates, pool, h) {
 }
 
 /** A random photo he has not seen. A paid photo he never opened may be offered again as a paid one. */
-export function pickPhoto(pool, kind, h, nude, random, vip = false, wants = []) {
+export function pickPhoto(pool, kind, h, nude, random, vip = false, wants = [], level) {
   const candidates = apartFromRecent(
     kind === "paid" ? paidCandidates(pool, h, vip) : pool.free.filter((p) => !h.seen.has(p.uuid) && !h.offeredBefore.has(p.uuid)),
     pool,
@@ -599,6 +640,8 @@ export function pickPhoto(pool, kind, h, nude, random, vip = false, wants = []) 
     const best = Math.max(0, ...from.map((p) => wantScore(p, wants)));
     if (best > 0) from = from.filter((p) => wantScore(p, wants) === best);
   }
+  // Owner, 29 Dec 2026: the price level the model chose; without one, the lowest level that fits. "any" is for unlocked gifts.
+  if (kind === "paid" && level !== "any") from = atTier(from, tierOf(level) ?? 1);
   return from.length ? from[Math.floor(random() * from.length)].uuid : null;
 }
 
