@@ -779,6 +779,22 @@ export const bareCaption = (text) => {
   return words.length <= 2;
 };
 
+const COLOURS = {
+  red: /(?<!\p{L})(red|crven\p{L}*)(?!\p{L})/iu,
+  black: /(?<!\p{L})(black|crn(a|o|i|e|u|oj|om|og|im|ih))(?!\p{L})/iu,
+  white: /(?<!\p{L})(white|bel(a|o|i|e|u|oj|om)|bijel\p{L}*)(?!\p{L})/iu,
+  pink: /(?<!\p{L})(pink|roze|roza)(?!\p{L})/iu,
+  blue: /(?<!\p{L})(blue|plav\p{L}*)(?!\p{L})/iu,
+};
+/** He named one colour and her line names another one: a photo picked by his taste has to be his taste. Null when there is nothing to fix. */
+export function otherColour(his, hers) {
+  const named = (t) => Object.keys(COLOURS).filter((c) => COLOURS[c].test(t ?? ""));
+  const [mine, ...more] = named(his);
+  if (!mine || more.length) return null;
+  const other = named(hers).find((c) => c !== mine);
+  return other ? { his: mine, hers: other } : null;
+}
+
 export class JobTools {
   replied = false;
   acted = false; // the model tried to send something, handed him over or ended the chat
@@ -1221,6 +1237,11 @@ export class JobTools {
    */
   /** A judgment nudge, not a wall: once for a fan who wrote, twice for one who never did, so nobody is left unanswered. */
   #languageRefusal(messages, text) {
+    const colour = this.colourNudged ? null : otherColour(newFanMessages(messages, this.fanUuid), text);
+    if (colour) {
+      this.colourNudged = true;
+      return `Not sent: he said ${colour.his} and your line says ${colour.hers}. Read his message again and go with ${colour.his}: the words, and the photo if you send one.`;
+    }
     if (this.voice) return null; // voice notes are Serbian by design (VOICE_FAN_UUIDS)
     const problem = languageProblem(messages, this.fanUuid, text);
     if (!problem || (this.languageRefusals ??= 0) >= (problem === "no_words" ? 2 : 1)) return null;
