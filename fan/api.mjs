@@ -9,6 +9,14 @@ export class FanError extends Error {
   }
 }
 
+// 28 Dec 2026 (nostalgic-tumble-312 left unanswered): in a creator account's chat Fanvue names his own messages senderRole
+// "CREATOR", so his turn is read from who sent the last message. An automation or mass message of hers may hide his line, so
+// that chat is read whole.
+const maybeHisTurn = (chat) => {
+  const last = chat.lastMessage;
+  return !!last && (last.senderUuid === chat.user.uuid || /^(AUTOMATED|BROADCAST)/.test(last.type ?? ""));
+};
+
 export function createApi(token, base = process.env.FAN_API_URL || "https://api.fanvue.com", vault) {
   // 10 Dec 2026: all 15 runs that ended without a reply had a send tool fail on 429, mostly on the chat or notes read just before
   // sending (35 s budget, Fanvue asked for up to 47 s). While a send tool runs, every call may wait until this deadline instead.
@@ -269,12 +277,12 @@ export function createApi(token, base = process.env.FAN_API_URL || "https://api.
     /** Every fan who has spent money, and every subscriber (free trials included). */
     listSpenderFans: () => fansBy("filter=spenders", 10),
     listSubscriberFans: async () => new Set((await subscriberChats()).map((chat) => chat.user.uuid)),
-    /** 23 Dec 2026: creator accounts that subscribe to her. The unanswered lists below leave creators out. */
-    listCreatorSubscribers: async () => (await subscriberChats()).filter((chat) => chat.isCreator === true).map((chat) => chat.user.uuid),
+    /** 23 Dec 2026: creator accounts that subscribe to her and may be waiting. The unanswered lists below leave creators out. */
+    listCreatorSubscribers: async () => (await subscriberChats()).filter((chat) => chat.isCreator === true && maybeHisTurn(chat)).map((chat) => chat.user.uuid),
     /** Only the newest page (newcomers are there): the whole list is too long to read, and the Worker remembers those seen before. */
     async listCreatorFollowers() {
       const body = await (await call(`/chats?filter=followers&size=${PAGE_SIZE}&page=1`)).json();
-      return body.data.filter((chat) => chat.isCreator === true).map((chat) => ({ uuid: chat.user.uuid, waiting: chat.lastMessage?.senderRole === "FAN" }));
+      return body.data.filter((chat) => chat.isCreator === true).map((chat) => ({ uuid: chat.user.uuid, waiting: maybeHisTurn(chat) }));
     },
     /**
      * Chats with unread messages or whose newest message is the fan's, with the lists he is on (owner, 15 Nov 2026: every

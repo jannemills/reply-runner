@@ -128,7 +128,16 @@ if (res.status === 404) {
     const queuedAlready = new Set(result.candidates.map((c) => c.fan));
     for (const fan of [...new Set([...((await api.listCreatorSubscribers?.()) ?? []), ...followers.filter((f) => f.waiting).map((f) => f.uuid)])]) {
       if (queuedAlready.has(fan) || skip.has(fan) || !inScope(fan)) continue;
-      const messages = await api.fetchMessages(fan);
+      // 28 Dec 2026: one rate-limited read used to end this loop, so creators later in it were never checked.
+      let messages = await api.fetchMessages(fan).catch(() => null);
+      if (!messages) {
+        await new Promise((r) => setTimeout(r, 5000));
+        messages = await api.fetchMessages(fan).catch(() => null);
+      }
+      if (!messages) {
+        result.error ??= "creator catch-up: a chat could not be read";
+        continue;
+      }
       const newest = newestPersonal(messages);
       if (!newest || !needsReply([newest], fan)) continue;
       if (ctx.swept[fan] === newest.uuid && !retry.has(fan)) continue;
