@@ -522,7 +522,7 @@ export function photoRefusal(kind, h, now, priceUsd, rules, firstBuyer = false) 
   return null;
 }
 
-function spentRefusal(insights, h) {
+export function spentRefusal(insights, h) {
   const sources = Object.entries(insights.spending?.sources ?? {});
   const spent = sources.filter(([k]) => k !== "subscription" && k !== "renewal").reduce((n, [, v]) => n + (v.netTotal ?? 0), 0);
   return spent > 0 || h.bought > 0 ? "He has bought content or tipped before: never stop answering a fan who has spent money on you." : null;

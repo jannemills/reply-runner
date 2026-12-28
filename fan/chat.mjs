@@ -409,7 +409,9 @@ const STOP_REASONS = {
 const OWNER_HOLD = `${STOP_LINE}: he doubts who is replying and the bot's answer was not sent`;
 // Owner, 27 Dec 2026: he points to a message or chat they supposedly had on another app and it is still unclear after she asked him.
 const UNSURE_HOLD = `${STOP_LINE}: he points to a chat elsewhere and it is unclear what he means`;
-const isOwnerHold = (line) => [OWNER_HOLD, UNSURE_HOLD].some((hold) => line.startsWith(hold));
+// Owner, 28 Dec 2026: he acts strange or writes unusually: nothing is sent and the chat is hers, like the two holds above.
+const STRANGE_HOLD = `${STOP_LINE}: he is acting strange or writing unusually and is not answered`;
+const isOwnerHold = (line) => [OWNER_HOLD, UNSURE_HOLD, STRANGE_HOLD].some((hold) => line.startsWith(hold));
 export const ownerHoldAt = (notes) => {
   const line = splitNotes(notes).own.split("\n").find(isOwnerHold);
   return line ? Number(/\[t=(\d+)\]/.exec(line)?.[1]) || 0 : 0;
@@ -451,7 +453,7 @@ export function withStopLine(notes, reason, when, nowMs = Date.now()) {
 }
 
 export function withOwnerHold(notes, when, nowMs = Date.now(), unsure = false) {
-  const line = `${unsure ? UNSURE_HOLD : OWNER_HOLD} (${when}) [t=${nowMs}]. Answer him yourself: the bot starts again once you have written to him, or when you delete this line.`;
+  const line = `${unsure === "strange" ? STRANGE_HOLD : unsure ? UNSURE_HOLD : OWNER_HOLD} (${when}) [t=${nowMs}]. Answer him yourself: the bot starts again once you have written to him, or when you delete this line.`;
   const own = splitNotes(notes).own.split("\n").filter((l) => !l.startsWith(STOP_LINE)).join("\n");
   return withOwn(notes, own ? `${line}\n${own}` : line);
 }
@@ -536,6 +538,14 @@ export const joinedAt = (messages) => Math.max(0, ...messages.filter((m) => WELC
 
 // The buyer reminder (review, 24 Nov 2026) is given at most once per BUYER_NUDGE_GAP_MS per fan, so a fan who is sad or tired is
 // not reminded on every reply. Kept in your part of his note.
+// Owner, 28 Dec 2026: a strange fan gets one locked teaser; the line says it was asked for, so his next message needs no model.
+const STRANGE_TEST_LINE = "Strange fan, one teaser:";
+export const strangeTested = (notes) => splitNotes(notes).own.split("\n").some((l) => l.startsWith(STRANGE_TEST_LINE));
+export function withStrangeTest(notes, nowMs = Date.now()) {
+  const lines = splitNotes(notes).own.split("\n").filter((l) => l && !l.startsWith(STRANGE_TEST_LINE));
+  return withOwn(notes, [...lines, `${STRANGE_TEST_LINE} [t=${nowMs}]`].join("\n"));
+}
+
 const NUDGE_LINE = "Buyer offer reminder:";
 export const BUYER_NUDGE_GAP_MS = 15 * 60_000; // owner, 26 Nov 2026 "we should always sell": was 25 min (25 Nov), 45 before
 export const buyerNudgeDue = (notes, now = Date.now()) => {

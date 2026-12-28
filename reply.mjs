@@ -4,7 +4,7 @@
 import { createApi } from "./fan/api.mjs";
 import { FALLBACK, runAgent, runFilter } from "./fan/claude.mjs";
 import { CONTINUITY_GUIDANCE, createAuthorshipReview } from "./fan/authorship.mjs";
-import { answeredSince, cameBackAt, freePhotoSince, herLastTypedAt, formatChat, isHandedOver, ownerHoldAt, withoutOwnerHold, justJoined, lowSignalKind, needsReply, newCreatorMessages, newFanMessages, newestPersonal, reactedTo, researchNeedsReply, splitNotes, stillNewest, unansweredRuns, quietStarter, isIcebreaker, isEarlyChat, FAST_MODEL, styleRut, followerOnly, asksIfAI, withOwnerHold, belgradeNow, isAutomatedOrBroadcast } from "./fan/chat.mjs";
+import { strangeTested, answeredSince, cameBackAt, freePhotoSince, herLastTypedAt, formatChat, isHandedOver, ownerHoldAt, withoutOwnerHold, justJoined, lowSignalKind, needsReply, newCreatorMessages, newFanMessages, newestPersonal, reactedTo, researchNeedsReply, splitNotes, stillNewest, unansweredRuns, quietStarter, isIcebreaker, isEarlyChat, FAST_MODEL, styleRut, followerOnly, asksIfAI, withOwnerHold, belgradeNow, isAutomatedOrBroadcast } from "./fan/chat.mjs";
 import { classifyPhoto, fanPhotoMessages } from "./fan/vision.mjs";
 import { startToolServer } from "./fan/mcp.mjs";
 import { translateHis, addEnglish, withEnglish } from "./fan/translate.mjs";
@@ -225,6 +225,10 @@ if (jobRes.status === 404) {
       console.log(job.reengage ? "nothing sent: quiet time not reached or his message is newest" : "nothing sent: already answered");
       return void (await post("", { done: true, skipped: "answered" }));
     } // someone answered him by hand
+    // Owner, 28 Dec 2026: a strange fan with an unbought teaser gets no follow-up or nudge.
+    const teased = strangeTested(await notes0P) ? salesHistory(messages, fanUuid, Date.now(), job.rules ?? {}).offers : [];
+    const testPending = teased.length > 0 && !teased.some((o) => o.boughtAt);
+    if (testPending && (followUp || reengage)) return void (console.log("nothing sent: one teaser is waiting"), await post("", { done: true, skipped: "answered" }));
     // Owner, 6 Dec 2026 (3-day review: 79 silent fans got about 119 messages, "ok new try", "okay last try"): a fan who has never
     // written gets her three touches since he joined or came back, and then nothing until he writes. A like or comment still gets its nudge.
     const herPersonal = messages.filter((m) => m.sender.uuid !== fanUuid && !String(m.type ?? "").startsWith("AUTOMATED") && m.type !== "BROADCAST" && (Date.parse(m.sentAt) || 0) > backAt).length;
@@ -347,6 +351,7 @@ if (jobRes.status === 404) {
       ignoreListUuid: job.ignoreListUuid,
       realnaListUuid: job.realnaListUuid,
       unsureListUuid: job.unsureListUuid,
+      strangeListUuid: job.strangeListUuid,
       gate: async () => {
         try {
           const res = await post("/may-send", {});
@@ -388,6 +393,8 @@ if (jobRes.status === 404) {
       // will not pay, buy, unlock or add a card is ignored at once too, without a reply.
       else if (plain && !job.tip && saysWontPay(newFanMessages(messages, fanUuid)) && (await safeP))
         await tools.call("stop_non_buyer", { reason: "says he will not pay", wont_buy: true });
+      // Owner, 28 Dec 2026: a strange fan had his one teaser and did not buy it: "ignore" at his next message, without a reply.
+      else if (plain && !job.tip && testPending && (await safeP)) await tools.call("stop_strange", { reason: "teaser not bought" });
       if (!tools.notBuying) await runAgent(args);
       // 28 Nov 2026: a new subscriber's "Hi" ran on Haiku, which ended without sending anything; another run had every send refused
       // and ended too. Both fans waited for the sweep. A run that sent nothing for what he wrote is run once more at once: on another
