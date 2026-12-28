@@ -38,8 +38,9 @@ const MAX_UNANSWERED_RUNS = 2;      // no follow-up or check-in once she already
 const jobUrl = `${WORKER_URL}/job/${JOB_ID}`;
 const headers = { "x-job-secret": JOB_SECRET, "Content-Type": "application/json" };
 
+let handle; // his Fanvue name, sent to the Worker with the result so an alert can say who is waiting; never printed
 async function post(path, body) {
-  const res = await fetch(`${jobUrl}${path}`, { method: "POST", headers, body: JSON.stringify(body) });
+  const res = await fetch(`${jobUrl}${path}`, { method: "POST", headers, body: JSON.stringify(path === "" && handle ? { ...body, handle } : body) });
   if (path === "") console.log(`result posted: ${res.status}`);
   return res;
 }
@@ -126,7 +127,9 @@ if (jobRes.status === 404) {
       await api.putNotes(fanUuid, freed);
       notes0P = Promise.resolve(freed);
     }
-    if (isHandedOver(await notes0P)) return void (await post("", { done: true, skipped: "handed_over" }));
+    handle = (await messagesP).find((m) => m.sender?.uuid === fanUuid)?.sender?.handle;
+    // Owner, 28 Dec 2026 ("this should never happen again, we lost a sale"): a stopped chat in which he waits is reported every time.
+    if (isHandedOver(await notes0P)) return void (await post("", { done: true, skipped: "handed_over", ...(needsReply(await messagesP, fanUuid) ? { waiting: true } : {}) }));
 
     let messages = await messagesP;
     if (job.research) return research(messages, researchNeedsReply(messages, fanUuid));
