@@ -19,6 +19,8 @@ const maybeHisTurn = (chat) => {
   return !!last && (last.senderUuid === chat.user.uuid || /^(AUTOMATED|BROADCAST)/.test(last.type ?? ""));
 };
 
+const FAN_CHAT_PAGES = Number(process.env.FAN_CHAT_PAGES) || 100; // 50 chats a page, so 5,000 fans (owner, 30 Dec 2026)
+
 export function createApi(token, base = process.env.FAN_API_URL || "https://api.fanvue.com", vault) {
   // 10 Dec 2026: all 15 runs that ended without a reply had a send tool fail on 429, mostly on the chat or notes read just before
   // sending (35 s budget, Fanvue asked for up to 47 s). While a send tool runs, every call may wait until this deadline instead.
@@ -62,7 +64,8 @@ export function createApi(token, base = process.env.FAN_API_URL || "https://api.
 
   const listRows = new Map(); // chat rows seen in list reads, so the sweep needs no extra call per chat (see fetchMessages)
 
-  async function pages(path, maxPages) {
+  /** `onFull`: called instead of failing when the list is longer than maxPages; the pages read so far are returned. */
+  async function pages(path, maxPages, onFull) {
     const items = [];
     const sep = path.includes("?") ? "&" : "?";
     for (let page = 1; page <= maxPages; page++) {
@@ -70,6 +73,10 @@ export function createApi(token, base = process.env.FAN_API_URL || "https://api.
       items.push(...body.data);
       if (path.startsWith("/chats?")) for (const chat of body.data) if (chat.user?.uuid) listRows.set(chat.user.uuid, chat);
       if (!body.pagination?.hasMore) return items;
+    }
+    if (onFull) {
+      onFull(items.length);
+      return items;
     }
     throw new FanError(0, `${path.split("?")[0]} too long to read in full`);
   }
@@ -93,6 +100,17 @@ export function createApi(token, base = process.env.FAN_API_URL || "https://api.
   const fansBy = async (query, maxPages) => new Set((await pages(`/chats?${query}`, maxPages)).map((chat) => chat.user.uuid));
   let subscribers; // one read per job, shared by the two subscriber lists
   const subscriberChats = () => (subscribers ??= pages("/chats?filter=subscribers", 40));
+
+  // 30 Dec 2026: the limit was 20 pages (1,000 chats). The account passed it on 29 Dec at 04:23 UTC and both reads failed on every
+  // sweep, so silent newcomers, re-subscribers and come-online nudges got nothing for 19 hours. Newest chats come first, so a list
+  // over the limit is used as far as it was read, and the sweep reports it. One read per sweep, shared by the two lists below.
+  let fanChats;
+  let fanChatsCut = 0; // chats read when the list was longer than the limit, else 0
+  const allFanChats = () =>
+    (fanChats ??= pages("/chats?filter=exclude_creators", FAN_CHAT_PAGES, (read) => (fanChatsCut = read)).then(
+      (chats) => [...new Map(chats.map((chat) => [chat.user.uuid, chat])).values()], // a chat can move to another page during the read
+      (err) => ((fanChats = undefined), Promise.reject(err)),
+    ));
 
   // 28 Dec 2026 (a buyer waited 8 minutes): Fanvue's message list and its webhooks ran 5-7 minutes behind while the chat list was live,
   // so his new message was not there and the job ended with "already answered". `tail` holds what the list does not have yet: the
@@ -351,7 +369,7 @@ export function createApi(token, base = process.env.FAN_API_URL || "https://api.
      * deploy answers all unread chats unless the fan is on "ignore"). A chat the bot read but did not answer still counts.
      */
     async listWaitingChats() {
-      const chats = await pages("/chats?filter=exclude_creators", 20);
+      const chats = await allFanChats();
       return chats
         .filter((chat) => chat.unreadMessagesCount > 0 || chat.lastMessage?.senderRole === "FAN")
         .map((chat) => ({ uuid: chat.user.uuid, lists: (chat.customLists ?? []).map((l) => l.uuid) }));
@@ -363,9 +381,11 @@ export function createApi(token, base = process.env.FAN_API_URL || "https://api.
         .filter((chat) => chat.lastMessage?.uuid && chat.lastMessage.senderUuid === chat.user?.uuid && !isAutomatedOrBroadcast({ type: "", ...chat.lastMessage }))
         .map((chat) => ({ uuid: chat.user.uuid, newest: chat.lastMessage.uuid, lists: (chat.customLists ?? []).map((l) => l.uuid) }));
     },
+    /** How many chats were read when the list was longer than the limit; 0 when it was read in full. */
+    fanChatsCut: () => fanChatsCut,
     /** Every non-creator chat with the custom lists the fan is on, and when the last message was sent and by whom. */
     async listAllFans() {
-      const chats = await pages("/chats?filter=exclude_creators", 20);
+      const chats = await allFanChats();
       return chats.map((chat) => ({ uuid: chat.user.uuid, isCreator: chat.isCreator, lists: (chat.customLists ?? []).map((l) => l.uuid), createdAt: Date.parse(chat.createdAt ?? "") || 0, lastAt: Date.parse(chat.lastMessage?.sentAt ?? "") || 0, lastByFan: chat.lastMessage?.senderRole === "FAN", lastType: chat.lastMessage?.type ?? "" }));
     },
     /**

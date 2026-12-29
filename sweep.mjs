@@ -151,6 +151,13 @@ if (res.status === 404) {
   let allFans = null;
   try {
     allFans = await api.listAllFans();
+    // 30 Dec 2026: over the limit the newest chats are still used, and the dashboard says so. The Worker replaces its saved "ignore"
+    // and English lists with what it gets, so those two are sent only from a full read.
+    const cut = api.fanChatsCut();
+    if (cut) {
+      result.error ??= `chat list too long: only the newest ${cut} chats read, raise FAN_CHAT_PAGES`;
+      console.log(`WARNING: chat list too long, only the newest ${cut} chats read`);
+    }
     // 22 Dec 2026: chats Fanvue itself says are fans; the Worker un-files any of them it holds as a creator.
     result.notCreators = allFans.filter((f) => f.isCreator === false).map((f) => f.uuid);
     // Owner, 7 Nov 2026: nobody on the custom list "ignore" is ever answered; the Worker skips them.
@@ -166,8 +173,8 @@ if (res.status === 404) {
     result.returned = allFans
       .filter((f) => /^AUTOMATED_(NEW_(FOLLOWER|SUBSCRIBER|FREE_TRIAL)|RE_?SUBSCRIBED)/.test(f.lastType) && Date.now() - f.lastAt < 48 * 3600_000 && !excluded.has(f.uuid) && inScope(f.uuid) && !skip.has(f.uuid) && !(ctx.ignoreListUuid && f.lists.includes(ctx.ignoreListUuid)))
       .map((f) => ({ fan: f.uuid, at: f.lastAt }));
-    if (ctx.usaListUuid) result.english = allFans.filter((f) => f.lists.includes(ctx.usaListUuid)).map((f) => f.uuid); // owner, 15 Nov 2026: English speakers have no quiet hours
-    if (ctx.ignoreListUuid) result.ignored = allFans.filter((f) => ignoredNow(f.uuid, f.lists)).map((f) => f.uuid);
+    if (ctx.usaListUuid && !cut) result.english = allFans.filter((f) => f.lists.includes(ctx.usaListUuid)).map((f) => f.uuid); // owner, 15 Nov 2026: English speakers have no quiet hours
+    if (ctx.ignoreListUuid && !cut) result.ignored = allFans.filter((f) => ignoredNow(f.uuid, f.lists)).map((f) => f.uuid);
     // 16 Nov 2026: these two used to come after the test-list add below; the test list was gone (404 on every sweep), so the
     // add threw first and the ignore and English lists were never refreshed. Report them first, and treat a missing test list as non-fatal.
     const missing = allFans.filter((f) => !f.lists.includes(ctx.testListUuid) && !excluded.has(f.uuid) && inScope(f.uuid)).map((f) => f.uuid);
@@ -213,7 +220,7 @@ if (res.status === 404) {
 
   // Owner, 28 Nov 2026: everyone who joins through a tracked link is kept in that link's custom list (fv-17).
   try {
-    if (allFans) {
+    if (allFans && !api.fanChatsCut()) {
       for (const { link, list } of ctx.linkLists ?? []) {
         const onList = new Set(allFans.filter((f) => f.lists.includes(list)).map((f) => f.uuid));
         const missing = (await api.listLinkJoiners(link)).filter((fan) => !onList.has(fan));
