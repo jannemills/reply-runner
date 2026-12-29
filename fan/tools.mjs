@@ -97,7 +97,7 @@ export const TOOLS = [
         nude: { type: "boolean", description: "True only if the chat already promised him a nude." },
         level: { type: "string", enum: ["dressed", "half", "nude", "highest"], description: "Only for kind paid: the price level folder to pick from, lowest to highest: dressed (PPV dressed), half (PPV half-dressed), nude (PPV no-dressed), highest (PPV highest price). Judge it from the situation: what he asked for, how hot he is, what he paid before. A fan who never paid gets the cheaper first-unlock photos, unless you pass half, nude or highest because he shows he could spend more. Pass the same value on both calls." },
         wants: { type: "array", maxItems: 3, items: { type: "string" }, description: "What he asked to see, as one to three plain English keywords (for example \"ass\", \"breasts\", \"face\", \"wet\", \"lingerie\", \"legs\", \"kitchen\"). Leave out when he asked for nothing specific." },
-        his_ask: { type: "string", description: "Only for kind paid to a fan who never paid (above all a newcomer in his first day): if he asked to see you, said yes to your tease, got hot or showed he means to pay or unlock, in words the system missed, copy those exact words of his here. Leave out when he is only chatting." },
+        his_ask: { type: "string", description: "For a fan who gets paid photos only on his own ask: the exact words in which he asked. Otherwise only for kind paid to a fan who never paid (above all a newcomer in his first day): if he asked to see you, said yes to your tease, got hot or showed he means to pay or unlock, in words the system missed, copy those exact words of his here. Leave out when he is only chatting." },
         his_seen: { type: "string", description: "Only for kind free to a fan who has bought: when he says he has already seen this, that the photo he just got or paid for is like one he had, or that it shows nothing new, copy those exact words of his here. A different free photo then goes out as your make-good, also right after a purchase: do it in this reply, before anything priced, with a short playful caption in his language (like \"and what about this one?\"). Never argue that it was different. Once per purchase." },
       },
       required: ["kind", "text"],
@@ -115,7 +115,7 @@ export const TOOLS = [
         price_usd: { type: "integer", minimum: 5, description: "Price of the whole pack, on the second call, after you saw the picked pack. No upper limit: the most you judge he will pay for it." },
         nude: { type: "boolean", description: "True only if the chat already promised him a nude." },
         wants: { type: "array", maxItems: 3, items: { type: "string" }, description: "What he asked to see, as one to three plain English keywords. Leave out when he asked for nothing specific." },
-        his_ask: { type: "string", description: "Only for a fan who never paid: his exact words when he asked to see you, said yes to your tease, got hot or showed he means to pay, in words the system missed." },
+        his_ask: { type: "string", description: "For a fan who never paid, or who gets paid photos only on his own ask: his exact words when he asked to see you, said yes to your tease, got hot or showed he means to pay, in words the system missed." },
       },
       required: ["text"],
       additionalProperties: false,
@@ -421,6 +421,17 @@ export const unopenedLately = (history, now) => {
   const last = history?.offers?.[0];
   return !!last && !last.boughtAt && now - last.at < EARN_MS && !freeWarmed(history);
 };
+// Fan review, 30 Dec 2026: about 90 locks in 17 days, none opened, most of them pushed on every hot line and several sent as the
+// answer to a wish to meet for real. For the fans in ASK_ONLY_FAN_UUIDS a paid photo goes only on his own ask, a yes to her tease or
+// talk about paying, never on a line about meeting or calling, and no reminder pushes one.
+const WANTS_REAL_LIFE =
+  /(u[zž]ivo|уживо|upozna|упозна|sretnemo|сретнемо|vidimo se|видимо се|do[dđ]i kod|дођи код|do[dđ]em kod|дођем код|video ?poziv|видео ?позив|whats ?app|вотсап|ватсап|viber|вајбер|u stvarnosti|у стварности|stvarnom [zž]ivotu|стварном животу|in real life|in person|meet (you|u|up)|video ?call)/iu;
+export const wantsRealLife = (text) => WANTS_REAL_LIFE.test(String(text ?? ""));
+const ASK_ONLY =
+  "Not sent: nothing locked goes to him unless he asks for it himself. Locks he did not ask for stay closed and push him away. " +
+  "Answer his last line with send_reply: his words, him, a tease, a piece of you. If he did ask to see something in words the system missed, call it again with his exact words in his_ask.";
+const REAL_LIFE_NO_LOCK =
+  "Not sent: he is talking about meeting or calling for real. That is never answered with a locked photo. Answer him with send_reply: warm, plain and honest, with no promise and no hint that it may happen.";
 const CHAT_CACHE_MS = 5_000; // one chat read serves the guards of one draft (9 Dec 2026)
 const HOT_NO_OFFER =
   "Not sent: he is hot right now (read his last lines), your last offer is not sitting unopened, and you are answering in words only. As soon as the chat turns hot we try to sell, a new fan included: " +
@@ -853,7 +864,7 @@ export class JobTools {
    * @param {string=} o.ignoreListUuid
    * @param {() => Promise<{ok: boolean, reason?: string}>} o.gate asks the Worker whether sending is still allowed (pause, daily cap)
    */
-  constructor({ api, fanUuid, newestUuid, followUp, retryOffer, freeHook, thanks, tipGift, noSale, noOffers, freePpv, vip, trimChat, research, voice, speakFn, sendAt, rules, usaListUuid, ignoreListUuid, realnaListUuid, unsureListUuid, strangeListUuid, gate, lines, sleep, now, random, identityReply, reviewIntent, reviewDraft }) {
+  constructor({ api, fanUuid, newestUuid, followUp, retryOffer, freeHook, thanks, tipGift, noSale, noOffers, askOnly, freePpv, vip, trimChat, research, voice, speakFn, sendAt, rules, usaListUuid, ignoreListUuid, realnaListUuid, unsureListUuid, strangeListUuid, gate, lines, sleep, now, random, identityReply, reviewIntent, reviewDraft }) {
     // fv-17 check, 28 Nov 2026: the same sentence went to several fans within hours. lines.check(hashes) says whether one of these
     // six-word runs went to any fan in the last 48 h; lines.add(hashes) records a sent reply. Only hashes leave the runner, never text.
     this.lines = lines ?? null;
@@ -873,6 +884,7 @@ export class JobTools {
     this.tipGift = !!tipGift; // owner, 19 Nov 2026: a tip earns photos, so the thank-you may carry up to three (free stock only since 28 Nov 2026)
     this.noSale = !!noSale;
     this.noOffers = !!noOffers;
+    this.askOnly = !!askOnly; // 30 Dec 2026: a paid photo only on his own ask (ASK_ONLY_FAN_UUIDS)
     this.freePpv = !!freePpv; // owner, 17 Dec 2026: his ppv photos and sets go to him unlocked, to win tips (FREE_PPV_FAN_UUIDS)
     this.vip = !!vip;
     this.trimChat = !!trimChat;
@@ -1365,6 +1377,7 @@ export class JobTools {
   /** True when his newest messages ask to see her and at least one unseen photo is left for him. */
   async #photoAskOpen() {
     const messages = await this.readChat(SALES_HISTORY_MESSAGES).catch(() => null);
+    if (this.askOnly && messages && wantsRealLife(newFanMessages(messages, this.fanUuid))) return false;
     if (!messages || !(asksForPhoto(newFanMessages(messages, this.fanUuid)) || acceptsHerTease(messages, this.fanUuid))) return false;
     const pool = await this.#getPool();
     if (!pool) return false;
@@ -1377,6 +1390,7 @@ export class JobTools {
    * is busy or leaving, an unseen paid photo is left for him and the selling limits allow a paid offer right now.
    */
   async #hotOpen() {
+    if (this.askOnly) return false; // heat alone pushes nothing at him
     const messages = await this.readChat(SALES_HISTORY_MESSAGES).catch(() => null);
     if (!messages) return false;
     const his = newFanMessages(messages, this.fanUuid);
@@ -1689,7 +1703,7 @@ export class JobTools {
 
     // Sales check, 28 Nov 2026: next to a locked offer he did not open, he kept writing and she kept answering in words about the
     // locked one. Once per job, while the stall is short (lockedStall/stallDue), and only when a smaller single may go out right now.
-    if (!firstReply && !this.photoSent && !this.photoTried && !this.followUp && !this.thanks && !this.noSale && !this.noOffers && !this.research && !this.stallNudged && !(await this.#gettingToKnow()) && !(await this.#freeFirst())) {
+    if (!firstReply && !this.photoSent && !this.photoTried && !this.followUp && !this.thanks && !this.noSale && !this.noOffers && !this.research && !this.askOnly && !this.stallNudged && !(await this.#gettingToKnow()) && !(await this.#freeFirst())) {
       const chat = await this.readChat(SALES_HISTORY_MESSAGES).catch(() => null);
       const stall = chat ? lockedStall(chat, fanUuid, this.now()) : null;
       if (stallDue(stall)) {
@@ -1733,7 +1747,7 @@ export class JobTools {
     // Review, 24 Nov 2026 (12 hours): long warm chats with buyers got no priced step for 35-80 messages. Once, when about
     // buyerTalkMaxReplies of her messages went out since her newest paid one and a paid offer is allowed now, remind the model.
     // Review, 25 Nov 2026 ("we sell very less even to hot fans"): VIPs and fans who never paid get the reminder too, after 10 messages.
-    if (!firstReply && !this.photoSent && !this.followUp && !this.thanks && !this.noSale && !this.noOffers && !this.research && !this.buyerTalkNudged && !this.freeTalkNudged && !(await this.#gettingToKnow()) && !(await this.#freeFirst())) {
+    if (!firstReply && !this.photoSent && !this.followUp && !this.thanks && !this.noSale && !this.noOffers && !this.research && !this.askOnly && !this.buyerTalkNudged && !this.freeTalkNudged && !(await this.#gettingToKnow()) && !(await this.#freeFirst())) {
       const base = this.rules.buyerTalkMaxReplies ?? 10;
       const chat = await this.readChat(SALES_HISTORY_MESSAGES).catch(() => null);
       const notesNow = chat ? await api.getNotes(fanUuid).catch(() => null) : null;
@@ -2404,6 +2418,12 @@ export class JobTools {
     if (args.his_ask && (await this.#quotesHisAsk(args.his_ask))) this.hisAsked = true;
     if (this.#leaving(await this.readChat(SALES_HISTORY_MESSAGES))) return refuse(GOODBYE_NO_LOCK);
     if (this.#grieving(await this.readChat(SALES_HISTORY_MESSAGES))) return refuse(LOSS_NO_LOCK);
+    if (this.askOnly) {
+      const chat = await this.readChat(SALES_HISTORY_MESSAGES);
+      const his = newFanMessages(chat, this.fanUuid);
+      if (wantsRealLife(his)) return refuse(REAL_LIFE_NO_LOCK);
+      if (!asksForPhoto(his) && !raisesPaying(his) && !acceptsHerTease(chat, this.fanUuid) && !(await this.#quotesHisAsk(args.his_ask))) return refuse(ASK_ONLY);
+    }
     const early = await this.#tooEarlyForPaid();
     // Owner, 10 Dec 2026 (newcomer funnel): the light-fan wait is a wall, not a nudge; the 2-message rule stays held once.
     if (early === "light" && !(await this.#quotesHisAsk(args.his_ask))) return refuse(LIGHT_FAN_WAIT);

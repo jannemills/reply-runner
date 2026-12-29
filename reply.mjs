@@ -369,6 +369,7 @@ if (jobRes.status === 404) {
       tipGift: thanks && !job.tip?.purchase, // a tip, not a purchase: the thank-you may carry free photos (owner, 19 Nov 2026; free stock only since 28 Nov)
       noSale: !!job.noSale,
       noOffers: !!job.noOffers, // owner, 5 Dec 2026: he asked not to be sold to; a tip is still thanked with a photo
+      askOnly: !!job.askOnly, // 30 Dec 2026: a paid photo only when he asks himself
       freePpv: !!job.freePpv, // owner, 17 Dec 2026: his ppv photos and sets go to him unlocked, to win tips
       vip: !!job.vip,
       voice: !!job.voice && !isUsa, // owner, 21 Nov 2026: voice notes only for Serbian fans on VOICE_FAN_UUIDS
