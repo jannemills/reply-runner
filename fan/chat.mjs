@@ -394,8 +394,9 @@ export function splitNotes(notes) {
 
 /** The full note to save: your text untouched, then the new memory cut to whatever room is left. */
 export function mergeNotes(notes, memory) {
-  const { own } = splitNotes(notes);
   const clean = memory.replaceAll(MEMORY_START, "").replaceAll(MEMORY_END, "").trim();
+  // The memory comes before the kept lines (withUnseen below): they give up room, oldest first.
+  const own = fitUnseen(splitNotes(notes).own, MAX_NOTES_CHARS - clean.length - MEMORY_START.length - MEMORY_END.length - 4);
   const prefix = own ? `${own}\n\n` : "";
   const room = MAX_NOTES_CHARS - prefix.length - MEMORY_START.length - MEMORY_END.length - 2;
   return `${prefix}${MEMORY_START}\n${clean.slice(0, Math.max(room, 0))}\n${MEMORY_END}`;
@@ -473,8 +474,23 @@ export function withOwnerHold(notes, when, nowMs = Date.now(), unsure = false) {
 // private note (chat text never goes to the Worker) and dropped as soon as the list has them. Your text and the memory come first:
 // only free room is used, oldest lines go first.
 const UNSEEN_LINE = "Fanvue is late, last lines (removed automatically): ";
-const UNSEEN_TTL_MS = 60 * 60_000;
-const UNSEEN_MAX_CHARS = 1500;
+// 31 Dec 2026: Fanvue ran 50 minutes behind and 1,500 characters for an hour already dropped older lines of a live chat.
+const UNSEEN_TTL_MS = 3 * 60 * 60_000;
+const UNSEEN_MAX_CHARS = 3500;
+function fitUnseen(own, max) {
+  const lines = own.split("\n");
+  const at = lines.findIndex((l) => l.startsWith(UNSEEN_LINE));
+  if (own.length <= max || at < 0) return own;
+  let list = [];
+  try {
+    list = JSON.parse(lines[at].slice(UNSEEN_LINE.length));
+  } catch {}
+  const rest = own.length - lines[at].length;
+  while (list.length && rest + UNSEEN_LINE.length + JSON.stringify(list).length > max) list.pop();
+  if (list.length) lines[at] = UNSEEN_LINE + JSON.stringify(list);
+  else lines.splice(at, 1);
+  return lines.join("\n").trim();
+}
 export function unseenFrom(notes, now = Date.now()) {
   const line = splitNotes(notes).own.split("\n").find((l) => l.startsWith(UNSEEN_LINE));
   if (!line) return [];
