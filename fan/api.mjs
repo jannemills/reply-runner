@@ -21,6 +21,17 @@ const maybeHisTurn = (chat) => {
 
 const FAN_CHAT_PAGES = Number(process.env.FAN_CHAT_PAGES) || 100; // 50 chats a page, so 5,000 fans (owner, 30 Dec 2026)
 
+// 31 Dec 2026: Fanvue allows 200 calls a minute for all jobs together. Each job logs how many calls it made and of which kind
+// (numbers only: ids and folder names are cut out), so the biggest users can be seen.
+const tally = new Map();
+const kindOf = (method, path) =>
+  `${method} ${path.split("?")[0].replace(/[0-9a-f]{8}-[0-9a-f-]{27}/gi, "id").replace(/^\/vault\/folders\/[^/]+\/media$/, "/vault/folders/x/media")}`;
+export function callSummary() {
+  const kinds = [...tally].sort((a, b) => b[1] - a[1]);
+  return `fanvue calls: ${kinds.reduce((sum, [, n]) => sum + n, 0)} (${kinds.map(([kind, n]) => `${kind} ${n}`).join(", ")})`;
+}
+if (process.env.GITHUB_ACTIONS) process.once("exit", () => tally.size && console.log(callSummary()));
+
 export function createApi(token, base = process.env.FAN_API_URL || "https://api.fanvue.com", vault) {
   // 10 Dec 2026: all 15 runs that ended without a reply had a send tool fail on 429, mostly on the chat or notes read just before
   // sending (35 s budget, Fanvue asked for up to 47 s). While a send tool runs, every call may wait until this deadline instead.
@@ -36,6 +47,8 @@ export function createApi(token, base = process.env.FAN_API_URL || "https://api.
     const budget = patientTools > 0 ? Math.max(patientUntil - started, 0) : isSend ? 100_000 : 35_000;
     let res;
     for (let attempt = 0; ; attempt++) {
+      const kind = kindOf(init.method ?? "GET", path);
+      tally.set(kind, (tally.get(kind) ?? 0) + 1);
       res = await fetch(`${base}${path}`, {
         ...init,
         headers: { Authorization: `Bearer ${token}`, "X-Fanvue-API-Version": VERSION, "Content-Type": "application/json" },
