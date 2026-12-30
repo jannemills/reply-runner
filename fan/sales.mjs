@@ -362,15 +362,91 @@ export function pickSet(pool, h, nude, random, wants = []) {
 }
 
 /**
+ * Owner, 31 Dec 2026 (order bump): the next one or two photos of one set, in the set's order, for a fan who has bought before. Sets
+ * he has nothing of come first, and sets that still have a photo left after this one, so the rest can follow as the next step.
+ * Same result shape as pickSet, plus `left` (how many of that set stay for later). Null when no set has that many left for him.
+ */
+export function pickSetPart(pool, h, count, nude, random, wants = []) {
+  let options = (pool.sets ?? [])
+    .map((set) => ({ set, unseen: inSetOrder(set.photos.filter((p) => !h.seen.has(p.uuid)), random) }))
+    .filter((o) => o.unseen.length >= count);
+  const prefer = (test) => {
+    const some = options.filter(test);
+    if (some.length) options = some;
+  };
+  prefer((o) => o.unseen.length > count);
+  prefer((o) => o.unseen.length === o.set.photos.length);
+  // Only the photos that would go out decide whether the part fits what he asked.
+  const part = pickSet({ sets: options.map((o) => ({ ...o.set, photos: o.unseen.slice(0, count) })) }, h, nude, random, wants);
+  if (!part) return null;
+  return { ...part, left: options.find((o) => o.set.folder === part.set.folder).unseen.length - part.photos.length };
+}
+
+/** How long after buying part of a set he is offered the rest of it (Claude's setting). */
+export const FINISH_SET_DAYS = 7;
+/**
+ * Owner, 31 Dec 2026 (upsell, "finish the set"): the set his newest set purchase came from, when he has only part of it: how many he
+ * bought, the ones left in order, what he paid and when. `offered`: the rest went to him locked after that and stayed locked.
+ * Null when there is nothing to finish, or the rest went out in the last 24 hours. Messages are newest first.
+ */
+export function unfinishedSet(pool, newestFirst, fanUuid, h, now) {
+  const buys = newestFirst
+    .filter((m) => m.sender?.uuid !== fanUuid && m.pricing && m.purchasedAt && m.mediaUuids?.length)
+    .map((m) => ({ m, at: Date.parse(m.purchasedAt) || 0 }))
+    .sort((a, b) => b.at - a.at);
+  const bought = new Set(buys.flatMap(({ m }) => m.mediaUuids));
+  for (const { m, at } of buys) {
+    if (now - at > FINISH_SET_DAYS * DAY_MS) return null;
+    const set = (pool?.sets ?? []).find((s) => s.photos.some((p) => m.mediaUuids.includes(p.uuid)));
+    if (!set) continue;
+    const photos = inSetOrder(set.photos.filter((p) => !h.seen.has(p.uuid)), () => 0);
+    // A photo of the rest that sits locked with him from the last 24 h counts as seen: the rest is already on offer.
+    if (!photos.length || set.photos.some((p) => h.seen.has(p.uuid) && !bought.has(p.uuid) && (h.open ?? []).some((o) => o.uuids.includes(p.uuid)))) return null;
+    return {
+      set: { label: set.label, folder: set.folder },
+      photos: photos.map((p) => p.uuid),
+      preview: set.preview && !h.seen.has(set.preview.uuid) ? set.preview.uuid : null,
+      got: set.photos.filter((p) => bought.has(p.uuid)).length,
+      usd: (m.pricing?.USD?.price ?? 0) / 100,
+      count: Math.max(1, m.mediaUuids.length - (m.mediaPreviewUuid ? 1 : 0)),
+      at,
+      offered: newestFirst.some((o) => o.sender?.uuid !== fanUuid && o.pricing && !o.purchasedAt && (Date.parse(o.sentAt) || 0) > at && photos.some((p) => o.mediaUuids?.includes(p.uuid))),
+    };
+  }
+  return null;
+}
+
+const PRICE_WORD = /\$\s?(\d{1,4})(?![\d.,]*\d)|(?<![\d.,])(\d{1,4})\s?(?:\$|usd\b|dollars?\b|bucks\b|dolar\p{L}*|долар\p{L}*)/giu;
+/** Owner, 31 Dec 2026 (order bump): a line that names two prices, one photo or two: { one, two } in dollars, else null. */
+export function priceChoice(text) {
+  const found = [...new Set([...String(text ?? "").matchAll(PRICE_WORD)].map((m) => Number(m[1] ?? m[2])))];
+  return found.length === 2 ? { one: Math.min(...found), two: Math.max(...found) } : null;
+}
+
+export const CHOICE_HOURS = 24;
+/** Her newest one-or-two choice of the last 24 h; `open` while no paid photo of hers followed it. Null when there is none. */
+export function lastChoice(newestFirst, fanUuid, now) {
+  let open = true;
+  for (const m of newestFirst) {
+    if (now - (Date.parse(m.sentAt) || 0) > CHOICE_HOURS * 3600_000) return null;
+    if (m.sender?.uuid === fanUuid || m.type !== "SINGLE_RECIPIENT") continue;
+    if (m.pricing) open = false;
+    else if (!m.hasMedia && priceChoice(m.text)) return { ...priceChoice(m.text), open };
+  }
+  return null;
+}
+
+/**
  * Owner, 6 Dec 2026: in a set, a file named with a number says where it goes: "1" is the first locked photo after the preview, then
- * "2" and so on. Photos without a number follow in any order; two with the same number, in any order between them.
+ * "2" and so on. Photos without a number follow in the order they were uploaded (31 Dec 2026: a set may be sold in parts, so its
+ * order must be the same every time); in any order when that is the same too.
  */
 export function inSetOrder(photos, random) {
   // Up to three digits, so camera names like "7277810_Image0" never count; "2 (1)" is a re-upload of "2".
   const place = (p) => Number(/^(\d{1,3})(?:\s*\(\d+\))?$/.exec(String(p.name ?? "").trim())?.[1] ?? 1000);
   return photos
     .map((p) => ({ p, place: place(p), tie: random() }))
-    .sort((a, b) => a.place - b.place || a.tie - b.tie)
+    .sort((a, b) => a.place - b.place || (a.p.createdAt || 0) - (b.p.createdAt || 0) || a.tie - b.tie)
     .map((x) => x.p);
 }
 
