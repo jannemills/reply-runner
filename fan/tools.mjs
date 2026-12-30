@@ -33,7 +33,7 @@ import { replacementDue, withReplacement, ignoreLiftDue,
 } from "./chat.mjs";
 import { withTypo } from "./typo.mjs";
 import { MAX_VOICE_WORDS, speak, spokenText, voiceName, wordCount } from "./voice.mjs";
-import { lockNag, LEVEL_WORDS, askCovered, cleanWants, atTier, tierName, poolShows, saysBusy, RETRY_AFTER_JOIN_DAYS, FREE_PER_DAY, VIP_FREE_PER_DAY, isSelfieFolder, buildPool, poolForFan, isFirstBuyer, freeTalkRun, sincePaidRun, lockedStall, stallDue, priceAnswers, poolItem, MAX_FREE_STREAK, VIP_MAX_FREE_STREAK, FREE_PER_HOUR, VIP_FREE_PER_HOUR, notBuyingRefusal, paidCandidates, photoRefusal, priceAnchorUsd, pickSet, pickSetPart, lastLevel, nextLevelText, unfinishedSet, priceChoice, lastChoice, CHOICE_HOURS, pickPhoto, profileText, salesHistory, spentRefusal, turnsAwayMoney, sendsHimAway, saysGoodbye, raisesPaying, saysCannotPay, saysLoss, begsFreeUnlock, explainsUnlock, unlockExplanations, mentionsTip, tipInvites, hasTipped, asksForSelfie, rescueDue, freeWarmed, cannotOpen, explainsPayment, payExplanations, readyToOpen, doubtsPhotos } from "./sales.mjs";
+import { lockNag, LEVEL_WORDS, askCovered, cleanWants, atTier, tierName, poolShows, saysBusy, RETRY_AFTER_JOIN_DAYS, FREE_PER_DAY, VIP_FREE_PER_DAY, isSelfieFolder, buildPool, poolForFan, isFirstBuyer, freeTalkRun, sincePaidRun, lockedStall, stallDue, priceAnswers, poolItem, MAX_FREE_STREAK, VIP_MAX_FREE_STREAK, FREE_PER_HOUR, VIP_FREE_PER_HOUR, notBuyingRefusal, paidCandidates, photoRefusal, priceAnchorUsd, pickSet, pickSetPart, lastLevel, nextLevelText, lastGiftAt, postBuyHold, GIFT_GAP_HOURS, unfinishedSet, priceChoice, lastChoice, CHOICE_HOURS, pickPhoto, profileText, salesHistory, spentRefusal, turnsAwayMoney, sendsHimAway, saysGoodbye, raisesPaying, saysCannotPay, saysLoss, begsFreeUnlock, explainsUnlock, unlockExplanations, mentionsTip, tipInvites, hasTipped, asksForSelfie, rescueDue, freeWarmed, cannotOpen, explainsPayment, payExplanations, readyToOpen, doubtsPhotos } from "./sales.mjs";
 
 const none = { type: "object", properties: {}, additionalProperties: false };
 
@@ -98,6 +98,7 @@ export const TOOLS = [
         level: { type: "string", enum: ["dressed", "half", "nude", "highest"], description: "Only for kind paid: the price level folder to pick from, lowest to highest: dressed (PPV dressed), half (PPV half-dressed), nude (PPV no-dressed), highest (PPV highest price). Judge it from the situation: what he asked for, how hot he is, what he paid before. For a buyer read_fan_profile names the next folder by how he reacted to his last one: happy = one up; not satisfied = send_upgrade_gift, then that folder near his last price. A fan who never paid gets the cheaper first-unlock photos, unless you pass half, nude or highest because he shows he could spend more. Pass the same value on both calls." },
         wants: { type: "array", maxItems: 3, items: { type: "string" }, description: "What he asked to see, as one to three plain English keywords (for example \"ass\", \"breasts\", \"face\", \"wet\", \"lingerie\", \"legs\", \"kitchen\"). Leave out when he asked for nothing specific." },
         his_ask: { type: "string", description: "For a fan who gets paid photos only on his own ask: the exact words in which he asked. Otherwise only for kind paid to a fan who never paid (above all a newcomer in his first day): if he asked to see you, said yes to your tease, got hot or showed he means to pay or unlock, in words the system missed, copy those exact words of his here. Leave out when he is only chatting." },
+        gift: { type: "boolean", description: "Only for kind free to a fan who bought in the last day: true = a surprise, one photo from the free folder (owner, 31 Dec 2026: now and then, never every time). A good moment: he was sweet about the photo but asks for nothing more, he opened up about something, he has bought a few times, or he is cooling off after a good run. Not when he is hot or asks for more (sell), begs for free ones, or is unhappy with what he got (send_upgrade_gift). Caption: a few warm words of your own, different each time; never announced or promised before." },
         his_seen: { type: "string", description: "Only for kind free to a fan who has bought: when he says he has already seen this, that the photo he just got or paid for is like one he had, or that it shows nothing new, copy those exact words of his here. A different free photo then goes out as your make-good, also right after a purchase: do it in this reply, before anything priced, with a short playful caption in his language (like \"and what about this one?\"). Never argue that it was different. Once per purchase." },
       },
       required: ["kind", "text"],
@@ -1394,7 +1395,28 @@ export class JobTools {
       }
     }
     if (lines.length && offer?.also) lines.push(offer.also);
+    if (!lines.length && now0) {
+      const history = await this.#history(now0).catch(() => null);
+      if (history && postBuyHold(history, this.now()) && !(await this.#giftProblem(now0, history).catch(() => "unknown")))
+        return "<before_you_write>\nHe bought from you in the last day and asks for nothing more now. Usually you just answer in words. Only if this is a real moment (he was sweet about it, opened up, or is cooling off after a good run) you may surprise him with one free photo: send_photo kind free, gift true. Not every time, and never say one is coming.\n</before_you_write>";
+    }
     return lines.length ? `<before_you_write>\n${lines.join("\n")}\nSending only words here will be refused once, so do it in your first try.\n</before_you_write>` : "";
+  }
+
+  /**
+   * Owner, 31 Dec 2026: why a surprise free photo may not go to this buyer now, or null when the model may judge the moment. Only asked
+   * while his purchase holds free photos back (postBuyHold).
+   */
+  async #giftProblem(messages, history) {
+    if (this.followUp || this.thanks || this.noSale || this.noOffers || this.askOnly) return "No surprise photo for him in this reply. Answer in words.";
+    if (history.lastFreeAt > history.lastBoughtAt) return "He already got a free photo after this purchase: one is the limit. Answer in words, or sell when he is warm.";
+    if (!(history.lastFanAt > history.lastBoughtAt)) return "He has not reacted to what he bought yet. No surprise before he does: words only.";
+    const his = newFanMessages(messages, this.fanUuid);
+    if (isHot(his) || asksForPhoto(his) || raisesPaying(his) || acceptsHerTease(messages, this.fanUuid)) return "He is hot or asks for more, so this is the moment to sell, not to give: send_photo kind paid, or the rest of his set.";
+    if (begsFreeUnlock(his) || saysLoss(his)) return "Not the moment for a surprise photo. Answer him in words.";
+    const last = lastGiftAt(await this.#getPool(), messages, this.fanUuid);
+    if (last && this.now() - last < GIFT_GAP_HOURS * 3600_000) return "He had a surprise photo from you in the last two days. One now would make it a habit he waits for. Answer in words.";
+    return null;
   }
 
   /**
@@ -1426,7 +1448,14 @@ export class JobTools {
    * the newest page is always read live; the older pages are read once per reply and joined to it. Nothing is kept for the next
    * reply. Before a paid photo goes out the whole chat is read again (#changedSince), since he may have opened an older lock.
    */
-  async #readChat(wanted, fresh = false) {
+  #readChat(wanted, fresh = false) {
+    // One read at a time: a second one that starts meanwhile then finds the older pages already here.
+    const read = (this.reading ?? Promise.resolve()).catch(() => {}).then(() => this.#readPages(wanted, fresh));
+    this.reading = read;
+    return read;
+  }
+
+  async #readPages(wanted, fresh) {
     const messages = [...(await this.api.fetchMessages(this.fanUuid, undefined, { fresh }))];
     let more = messages.length === PAGE_SIZE;
     const joint = more && this.keptChat ? this.keptChat.list.findIndex((m) => m.uuid === messages.at(-1).uuid) : -1;
@@ -2131,6 +2160,11 @@ export class JobTools {
       // Photos of deleted messages count too; a failed read leaves the messages alone to decide.
       Promise.resolve()
         .then(() => this.api.sharedMedia(this.fanUuid))
+        .catch(async (err) => {
+          if (!(err.status >= 500)) throw err;
+          await this.sleep(1500); // Fanvue answers 503 now and then
+          return this.api.sharedMedia(this.fanUuid);
+        })
         .catch((err) => {
           if (!this.api.sharedMedia || err.status === 404) return []; // a brand-new chat has none
           console.log(`chat media read failed: ${err.status ?? "error"}`);
@@ -2166,6 +2200,12 @@ export class JobTools {
     const ever = await this.#everSentMedia();
     // A locked photo he never bought can be offered again as paid (owner, 26 Nov 2026), never free; salesHistory keeps the last 24 h blocked.
     if (ever) for (const u of ever) (this.#locked?.has(u) && !history.seen.has(u) ? history.offeredBefore : history.seen).add(u);
+    // Owner, 31 Dec 2026: after a surprise gift nothing is free until a paid offer went out. The first day after the buy is held anyway,
+    // so the stock is read only when a free photo followed the purchase and that day is over.
+    if (history.bought && history.lastFreeAt > history.lastBoughtAt && !(history.lastPaidAt > history.lastBoughtAt) && !postBuyHold(history, this.now()) && !this.askOnly && !this.noOffers && !this.noSale) {
+      const at = lastGiftAt(await this.#getPool(), messages, this.fanUuid);
+      if (at > history.lastBoughtAt) history.giftAt = at;
+    }
     this.boughtKnown ??= history.bought;
     this.lastHistory = history;
     return history;
@@ -2790,6 +2830,11 @@ export class JobTools {
     const firstBuyer = isFirstBuyer(insights, history, this.vip);
     // One make-good per purchase: not when a free photo already went to him after the last thing he bought.
     history.seenComplaint = kind === "free" && (this.vip || history.bought > 0) && !(history.lastFreeAt > history.lastBoughtAt) && (await this.#quotesHisAsk(args.his_seen));
+    if (kind === "free" && args.gift === true && !history.seenComplaint && postBuyHold(history, this.now())) {
+      const problem = await this.#giftProblem(messages, history);
+      if (problem) return refuse(`Not sent: ${problem}`);
+      history.gift = true;
+    }
     const wants = cleanWants(args.wants);
     // Owner, 29 Nov 2026: a paid photo is picked first and priced after; the call with the price sends the photo it was shown.
     const want = JSON.stringify({ nude: args.nude === true, wants, level: args.level });
@@ -2840,7 +2885,7 @@ export class JobTools {
     const shows = poolShows(pool).get(photo);
     const told = shows ? ` It shows: ${shows}. If he asks what it is, tell him that truthfully in your own soft words (never "surprise" or "no spoilers"), and never claim more than it shows.` : "";
     const closest = missed ? ` It is the closest you have to what he asked for (${missed}), not exactly that: never say you do not have it, never claim it is exactly that, keep it playful and keep selling.` : "";
-    return ok(kind === "paid" ? `Paid photo sent at $${priceUsd}.${told}${closest}` : `Free photo sent.${told}${closest}`);
+    return ok(kind === "paid" ? `Paid photo sent at $${priceUsd}.${told}${closest}` : `Free photo sent.${told}${closest}${history.gift ? " That was your surprise for this purchase: nothing else is free until your next paid offer has gone out, and his reaction to this one opens it. No offer in this reply." : ""}`);
   }
 
   /** What was picked, for the price decision: what it shows, how bold, Fanvue's suggested price, his answers to her last prices. */

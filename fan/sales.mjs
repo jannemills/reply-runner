@@ -29,6 +29,10 @@ export const FREE_PER_DAY = 4;
 // 29 Nov a VIP bought one single and got 11 free photos in 14 minutes): no free gift after a purchase, and no free photo at all after
 // his newest purchase until the next paid offer has gone out, for POST_BUY_FREE_HOURS. A tip thank-you is not affected.
 export const POST_BUY_FREE_HOURS = 24;
+// Owner, 31 Dec 2026: a buyer may now and then get ONE photo from the "free" folder as a surprise, "dynamic and not always". The model
+// picks the moment (send_photo gift true). At most one per purchase, not again within GIFT_GAP_HOURS (Claude's setting), and after it
+// nothing else is free until the next paid offer has gone out. Narrows the 3 Dec rule above; the purchase turn itself stays without one.
+export const GIFT_GAP_HOURS = 48;
 export const VIP_FREE_PER_DAY = 8;
 // - fans on "ignore" subscribed again, wrote within minutes and got no answer. A new subscription or follow is a fresh start for this long.
 export const RETRY_AFTER_JOIN_DAYS = 3;
@@ -566,6 +570,27 @@ export function priceAnchorUsd(insights) {
   return Math.round(Math.max(avg("tip"), avg("message")));
 }
 
+/**
+ * When her newest surprise gift to a buyer went out (ms), or null: one photo of the free stock, sent within POST_BUY_FREE_HOURS after a
+ * purchase with no paid offer in between. Selfies, scene photos and unlocked paid photos (tips, make-goods) are no gift in this sense.
+ */
+export function lastGiftAt(pool, messages, fanUuid) {
+  const free = new Set((pool?.free ?? []).map((p) => p.uuid));
+  const hers = messages.filter((m) => m.sender?.uuid !== fanUuid && m.type === "SINGLE_RECIPIENT" && m.mediaUuids?.length);
+  const paid = hers.filter((m) => m.pricing).map((m) => ({ at: Date.parse(m.sentAt) || 0, boughtAt: Date.parse(m.purchasedAt ?? "") || 0 }));
+  const gifts = hers
+    .filter((m) => !m.pricing && m.mediaUuids.length === 1 && free.has(m.mediaUuids[0]))
+    .map((m) => Date.parse(m.sentAt) || 0)
+    .filter((at) => {
+      const buy = Math.max(0, ...paid.map((p) => p.boughtAt).filter((b) => b && b < at));
+      return buy && at - buy < POST_BUY_FREE_HOURS * 3600_000 && !paid.some((p) => p.at > buy && p.at < at);
+    });
+  return gifts.length ? Math.max(...gifts) : null;
+}
+
+/** Whether his newest purchase still holds free photos back: bought in the last POST_BUY_FREE_HOURS, no paid offer since. */
+export const postBuyHold = (h, now) => Boolean(h.lastBoughtAt) && now - h.lastBoughtAt < POST_BUY_FREE_HOURS * 3600_000 && !(h.lastPaidAt > h.lastBoughtAt);
+
 /** Why this photo may not go out now, or null when it may. */
 /**
  * Owner, 28 Dec 2026 (excellent-krill-74 bought $9, then left $12, $10 and $9 locked): when a buyer leaves two offers in a row locked,
@@ -609,7 +634,9 @@ export function photoRefusal(kind, h, now, priceUsd, rules, firstBuyer = false) 
     return `Your paid offer from ${Math.max(1, Math.round((now - h.lastPaidAt) / 60_000))} min ago is still locked. No free photo now: a free one next to it teaches him to wait. Answer what he said in words and mention the locked one only if he brings it up.`;
   if (kind === "free" && !h.thanks && (h.freeLastDay ?? 0) >= (h.freeDayLimit ?? FREE_PER_DAY))
     return `He has had ${h.freeLastDay} free photos in the last 24 hours. No more free ones today: free photos after every ask teach him to wait instead of unlocking. If he is warm, the next photo is a priced one that answers what he asked for; otherwise answer in words.`;
-  if (kind === "free" && !h.tipThanks && h.lastBoughtAt && now - h.lastBoughtAt < POST_BUY_FREE_HOURS * 3600_000 && !(h.lastPaidAt > h.lastBoughtAt))
+  if (kind === "free" && !h.tipThanks && !h.plainAsk && h.giftAt && !(h.lastPaidAt > h.giftAt))
+    return "He already got a surprise photo from you after his last purchase. Nothing else is free until your next paid offer has gone out: when he is warm or asks for more, the next photo is that offer; otherwise answer in words.";
+  if (kind === "free" && !h.tipThanks && !h.gift && postBuyHold(h, now))
     return "He bought from you recently. No free photo after a purchase: when he is warm or asks for more, the next photo is a priced step that answers him (his own words as the caption); otherwise answer in words.";
   if (kind === "free") {
     if (h.lastFreeAt && now - h.lastFreeAt < rules.freePhotoDays * DAY_MS)
