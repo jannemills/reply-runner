@@ -33,7 +33,7 @@ import { replacementDue, withReplacement, ignoreLiftDue,
 } from "./chat.mjs";
 import { withTypo } from "./typo.mjs";
 import { MAX_VOICE_WORDS, speak, spokenText, voiceName, wordCount } from "./voice.mjs";
-import { lockNag, LEVEL_WORDS, askCovered, cleanWants, atTier, tierName, poolShows, saysBusy, RETRY_AFTER_JOIN_DAYS, FREE_PER_DAY, VIP_FREE_PER_DAY, isSelfieFolder, buildPool, poolForFan, isFirstBuyer, freeTalkRun, sincePaidRun, lockedStall, stallDue, priceAnswers, poolItem, MAX_FREE_STREAK, VIP_MAX_FREE_STREAK, FREE_PER_HOUR, VIP_FREE_PER_HOUR, notBuyingRefusal, paidCandidates, photoRefusal, priceAnchorUsd, pickSet, pickPhoto, profileText, salesHistory, spentRefusal, turnsAwayMoney, sendsHimAway, saysGoodbye, raisesPaying, saysCannotPay, saysLoss, begsFreeUnlock, explainsUnlock, unlockExplanations, mentionsTip, tipInvites, hasTipped, asksForSelfie, rescueDue, freeWarmed, cannotOpen, explainsPayment, payExplanations } from "./sales.mjs";
+import { lockNag, LEVEL_WORDS, askCovered, cleanWants, atTier, tierName, poolShows, saysBusy, RETRY_AFTER_JOIN_DAYS, FREE_PER_DAY, VIP_FREE_PER_DAY, isSelfieFolder, buildPool, poolForFan, isFirstBuyer, freeTalkRun, sincePaidRun, lockedStall, stallDue, priceAnswers, poolItem, MAX_FREE_STREAK, VIP_MAX_FREE_STREAK, FREE_PER_HOUR, VIP_FREE_PER_HOUR, notBuyingRefusal, paidCandidates, photoRefusal, priceAnchorUsd, pickSet, pickPhoto, profileText, salesHistory, spentRefusal, turnsAwayMoney, sendsHimAway, saysGoodbye, raisesPaying, saysCannotPay, saysLoss, begsFreeUnlock, explainsUnlock, unlockExplanations, mentionsTip, tipInvites, hasTipped, asksForSelfie, rescueDue, freeWarmed, cannotOpen, explainsPayment, payExplanations, readyToOpen, doubtsPhotos } from "./sales.mjs";
 
 const none = { type: "object", properties: {}, additionalProperties: false };
 
@@ -246,7 +246,7 @@ export const TOOLS = [
   {
     name: "stop_unsure",
     description:
-      "He points to a message or chat you two supposedly had on another app (Telegram, Instagram...), you already asked him about it and it is still unclear what he means. Sends nothing, stops the chat for him, puts him on the list \"unsure\" and tells the owner, who answers him herself. Not when his words make it clear, not when he only says he saw you or came from there, and not when he has moved on to something else. Refused until you have asked him once and he has answered.",
+      "He points to a message or chat you two supposedly had on another app (Telegram, Instagram...), or to a photo or post he says is yours, you already asked him about it and it is still unclear what he means. Sends nothing, stops the chat for him, puts him on the list \"unsure\" and tells the owner, who answers him herself. Not when his words make it clear, not when he only says he saw you or came from there, and not when he has moved on to something else. Refused until you have asked him once and he has answered.",
     inputSchema: { type: "object", properties: { his_words: { type: "string", description: "The first line of his where he brought it up, copied exactly." } }, required: ["his_words"], additionalProperties: false },
   },
   {
@@ -572,6 +572,10 @@ export const wentAround = (newestFirst, fanUuid, hisWords) => {
   return asked > 0 && recent.slice(asked + 1).some((m) => m.sender?.uuid === fanUuid);
 };
 const TYPING_CLAIM_REPLY = 'Not sent: never claim that a person typed it. Rewrite without that claim. If he sincerely asks whether you are AI or a bot, or who is writing, call hand_over with reason "authorship" instead.';
+// 24 h review, 30 Dec 2026: a doubt about the photos was answered with a lock.
+const DOUBT_NO_LOCK =
+  "Not sent: he doubts your photos right now, and something priced as the answer looks like a trick. Nothing priced goes out in this reply, also when the same message is hot. " +
+  "Answer his doubt first, as LIMITS says, then go on with him. An offer can come in a later reply, once he has moved on from it.";
 const FIRST_REPLY_NO_PHOTO =
   "Not sent: this is your first reply to him. A photo as the first answer reads like a bot. Answer what he wrote with send_reply, " +
   "in your own words, like a person texting back; no photo, no price. The first photo comes later, where it fits the chat.";
@@ -731,12 +735,14 @@ export function postBuyInterview(messages, fanUuid, now, text) {
 const PHOTO_MENTION =
   /(?<!\p{L})(?:ispod|испод|na|на|under|below|on|in)\s+(?:(?:nekih|neke|tvojih|tvojim|tvoje|onih|onim|ovih|some of your|one of your|some|a few|your|the|those|these|that|a)\s+)?(?:slik\p{L}*|fotk\p{L}*|слик\p{L}*|фотк\p{L}*|photos?|pics?|pictures?)(?!\p{L})/giu;
 export const asksForPhoto = (text) =>
-  /(show me|send me|let me see|lemme see|(can|could|may) i see\b|\bsee (u|ya|you) (rn|right now|now)\b|\bsend (it|one|them|that|more|a pic)\b|\bshow (it|yourself|urself)\b|wanna see|want to see|see (more|your|all)|your (body|face|lips|ass|boobs|tits|pics?|photos?)|whole body|pics?\b|photos?\b|phots|picture|nudes?|selfie|gift for it|slik|sli[cč]ic|сличиц|fotk|posalji|pošalji|pokazi|pokaži|da te vidim|vidim te|da (ih |je )?vidim (te|tvoj|tvoje|tvoju|oci|oči|sise|guz|samo)|obecala si|obećala si|golisav|golu|голу|фото(?!граф|апп)|фоточк|(?<!\p{L})нюд(?:ы|сы|сов|с)?(?!\p{L})|(?:скинь|кидай|пришли|отправь)(?!\p{L}) [^.!?\n]{0,30}(?:себя|грудь|сиськ|попк|тело|трусик)|обећала си|tvoje telo|telo tvoje|слик|пошаљи|покажи|да те видим|да видим)/iu.test(String(text ?? "").replace(PHOTO_MENTION, " "));
+  /(show me|send me|let me see|lemme see|(can|could|may) i see\b|\bsee (u|ya|you) (rn|right now|now)\b|\bsend (it|one|them|that|more|a pic)\b|\bshow (it|yourself|urself)\b|wanna see|want to see|see (more|your|all)|your (body|face|lips|ass|boobs|tits|pics?|photos?)|whole body|pics?\b|photos?\b|phots|picture|nudes?|selfie|gift for it|slik|sli[cč]ic|сличиц|fotk|posalji|pošalji|pokazi|pokaži|da te vidim|vidim te|da (ih |je )?vidim (te|tvoj|tvoje|tvoju|oci|oči|sise|guz|samo)|obecala si|obećala si|golisav|golu|голу|фото(?!граф|апп)|фоточк|(?<!\p{L})нюд(?:ы|сы|сов|с)?(?!\p{L})|(?:скинь|кидай|пришли|отправь)(?!\p{L}) [^.!?\n]{0,30}(?:себя|грудь|сиськ|попк|тело|трусик)|обећала си|tvoje telo|telo tvoje|слик|пошаљи|покажи|да те видим|да видим)/iu.test(String(text ?? "").replace(PHOTO_MENTION, " ")) || CAMERA_ASK.test(String(text ?? ""));
 
 // varying-starfish-79, 9 Dec 2026: she teased "this one is yours if you want it", he said "Yes please" and then "send it pls", and
 // the new-fan lock guard read that as "asked for nothing" three times until he left. A yes to her own photo tease is his ask.
 const HER_TEASE = /(yours|for you|want (to see|it|one|a peek)|wanna see|show you|send (you|it)|a peek|sneak|see me|picture|photo|\bpics?\b|slik|fotk)/iu;
 const SAYS_YES = /^\W*(yes+|yeah|yep|yup|ya+|sure|ok(ay)?|please|pls|plz|of course|absolutely|do it|go (on|ahead)|send( it)?|i want( it)?|i do|da\b|može|moze|hoću|hocu|naravno)/iu;
+// 30 Dec 2026: a camera emoji on its own is an ask.
+const CAMERA_ASK = /(?:^|\n)[^\p{L}\n]*[📷📸][^\p{L}\n]*(?:\n|$)/u;
 /** Newest first: her newest own words teased a photo (none attached) and he answered yes. */
 export const acceptsHerTease = (newestFirst, fanUuid) => {
   const i = newestFirst.findIndex((m) => m.sender?.uuid !== fanUuid && !isAutomatedOrBroadcast(m));
@@ -1379,6 +1385,7 @@ export class JobTools {
     const messages = await this.readChat(SALES_HISTORY_MESSAGES).catch(() => null);
     if (this.askOnly && messages && wantsRealLife(newFanMessages(messages, this.fanUuid))) return false;
     if (!messages || !(asksForPhoto(newFanMessages(messages, this.fanUuid)) || acceptsHerTease(messages, this.fanUuid))) return false;
+    if (doubtsPhotos(newFanMessages(messages, this.fanUuid))) return false; // "is this photo real?" is a doubt, not an ask
     const pool = await this.#getPool();
     if (!pool) return false;
     const history = await this.#history(messages);
@@ -1394,7 +1401,7 @@ export class JobTools {
     const messages = await this.readChat(SALES_HISTORY_MESSAGES).catch(() => null);
     if (!messages) return false;
     const his = newFanMessages(messages, this.fanUuid);
-    if (saysCannotPay(his) || saysBusy(his) || saysGoodbye(his) || this.#grieving(messages)) return false;
+    if (saysCannotPay(his) || saysBusy(his) || saysGoodbye(his) || doubtsPhotos(his) || this.#grieving(messages)) return false;
     const pool = await this.#getPool();
     if (!pool) return false;
     const history = await this.#history(messages);
@@ -1460,6 +1467,9 @@ export class JobTools {
   #anchorHolds(messages, anchor) {
     const newest = newestPersonal(messages);
     if (newest?.uuid === anchor) return true;
+    // 30 Dec 2026: a photo ask came in while a come-online nudge was being written; the nudge went out over it and the ask
+    // counted as answered. A message she starts herself never goes out once he has written: his message gets a real reply.
+    if (this.followUp) return false;
     if (this.rebased || !newest || newest.sender.uuid !== this.fanUuid) return false;
     const idx = messages.findIndex((m) => m.uuid === anchor); // newest first: the newer messages are before it
     if (idx < 0) return false;
@@ -1591,7 +1601,7 @@ export class JobTools {
     await api.putNotes(fanUuid, withOwnerHold(await api.getNotes(fanUuid), belgradeNow(this.now()), this.now(), true));
     await api.markChatUnread(fanUuid).catch(() => {});
     if (this.unsureListUuid) await api.addToList(this.unsureListUuid, [fanUuid]).catch(() => {});
-    this.alerts.push({ kind: "needs_person", reason: "unsure: chat elsewhere, yours" });
+    this.alerts.push({ kind: "needs_person", reason: "unsure: please check, yours" });
     return ok("Stopped. The owner answers him herself. Send nothing.");
   }
 
@@ -1807,6 +1817,23 @@ export class JobTools {
         if (history && !(history.bought > 0)) {
           this.begRefusals += 1;
           return refuse("Not sent: he keeps asking you to open a locked photo for free and you already told him how unlocking works. Saying it again is arguing, and it has never made a $0 fan pay. Do not explain unlocking, the price or the card again and do not mention the photo. Send one short, warm line about something else (his day, what he told you), or a playful no in a few words, and call send_reply again. Never open it for free.");
+        }
+      }
+    }
+
+    // 30 Dec 2026: a first-time buyer who says he will open it hears once how it works.
+    if (!this.research && !this.thanks && !this.followUp && !this.openHelpNudged && !this.photoSent && !explainsPayment(text)) {
+      const chat = await this.readChat(SALES_HISTORY_MESSAGES).catch(() => null);
+      const his = chat ? newFanMessages(chat, fanUuid) : "";
+      if (chat && readyToOpen(his) && !saysCannotPay(his) && payExplanations(chat, fanUuid, this.now()) === 0) {
+        const history = await this.#history(chat).catch(() => null);
+        const open = history?.open?.[0];
+        if (open && !(history.bought > 0)) {
+          this.openHelpNudged = true;
+          return refuse(
+            `Not sent: he wants to open your locked photo and has never bought one before, so help him do it. React to what he said, then in one short, easy line in his language: he taps it, it costs $${open.usd}, he adds a card on Fanvue and it opens. ` +
+              "Warm and with no hurry, no second lock. Put that in your line and call send_reply again.",
+          );
         }
       }
     }
@@ -2418,6 +2445,10 @@ export class JobTools {
     if (args.his_ask && (await this.#quotesHisAsk(args.his_ask))) this.hisAsked = true;
     if (this.#leaving(await this.readChat(SALES_HISTORY_MESSAGES))) return refuse(GOODBYE_NO_LOCK);
     if (this.#grieving(await this.readChat(SALES_HISTORY_MESSAGES))) return refuse(LOSS_NO_LOCK);
+    if (doubtsPhotos(newFanMessages(await this.readChat(SALES_HISTORY_MESSAGES), this.fanUuid))) {
+      this.wordsOrdered = true;
+      return refuse(DOUBT_NO_LOCK);
+    }
     if (this.askOnly) {
       const chat = await this.readChat(SALES_HISTORY_MESSAGES);
       const his = newFanMessages(chat, this.fanUuid);
@@ -2691,6 +2722,11 @@ export class JobTools {
       this.openLockNudged = true;
       this.wordsOrdered = true;
       return `Not sent: he says he cannot open or see the locked photo he already has, and another lock on top does not help him. Tell him in words (send_reply) that it costs $${history.open[0].usd} and opens when he taps it and pays with a card. Once he has it open, or asks for another one, call this again.`;
+    }
+    // 30 Dec 2026: he is about to open the one he has, or has never bought before. He needs a hand with it, not a second lock.
+    if (history.open?.length && readyToOpen(his) && !(history.bought > 0)) {
+      this.wordsOrdered = true;
+      return `Not sent: he wants to open the locked photo he already has and has never bought one before. A second lock now confuses him and costs the sale. Help him in words (send_reply): warm, no hurry, and how it works: he taps the photo, it costs $${history.open[0].usd}, he adds a card on Fanvue and it opens. The next one comes after he has opened it.`;
     }
     // A brand-new fan (his first message under 10 minutes ago) gets a real exchange first, even when he is hot, unless he asks for it.
     const firstHis = Math.min(...messages.filter((m) => m.sender?.uuid === this.fanUuid).map((m) => Date.parse(m.sentAt) || Infinity));

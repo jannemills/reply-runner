@@ -803,6 +803,42 @@ const NAMES_PRICE = /(\$\s?\d|\d+\s?(\$|dollars?|usd|dolara|€|eur))/iu;
 const NAMES_PAYING = /(unlock|pay|card|otkljuc|plati|plac|kartic|desbloque|pag[ao]|tarjeta|freischalt|bezahl|zahl|karte|sblocc|carta)/iu;
 /** He says he cannot open or see a locked photo, or asks why it is locked. */
 export const cannotOpen = (fanText) => CANNOT_OPEN.test(flat(fanText));
+// 24 h review, 30 Dec 2026: a first-time buyer about to open his lock got a second one and no word on how to open the first.
+// Read on his words and their English translation.
+const WILL_OPEN = [
+  /\b(?:i'?ll|i will|i'?m going to|i'?m gonna|gonna|let me|about to|going to) (?:\w+ ){0,2}(?:open|unlock|buy|get) (?:it|this|that|them|the|your)\b/,
+  /\b(?:otvaracu|otvoricu|otvorit cu|otkljucacu|kupicu|kupit cu|platicu|platit cu|uzecu)\b/,
+  /\b(?:hocu|ocu|i want(?: it| to)?|i do)\b[^a-z0-9]{0,4}(?:samo|just|only)\b.{0,12}\b(?:da|need|have|let|to|gotta)\b/,
+  /\b(?:lo|la) (?:abro|abrire|compro|comprare|voy a (?:abrir|comprar))\b/,
+];
+const NEVER_BOUGHT = [
+  /\b(?:never|havent|haven't|have not|didn't|nikad\w*|nisam|nunca|nie)\b.{0,40}\b(?:bought|purchased|paid for|unlocked|kupi[ol]\w*|kupovao|placao|platio|otkljucao|comprado|pagado|gekauft|bezahlt)\b/,
+  /\b(?:first time|prvi put|primera vez|zum ersten mal)\b.{0,40}\b(?:buy\w*|pay\w*|unlock\w*|purchas\w*|kup\w*|plac\w*|compr\w*|pag\w*|kauf\w*)\b/,
+  /\b(?:how|where) (?:do|can|to) ?(?:i )?(?:open|unlock|buy|pay for|get) (?:it|this|that|them|the|your)\b/,
+  /\b(?:kako|gde|gdje) (?:da |se |to |ga |je |cu )*(?:otvor\w*|otvar\w*|otkljuc\w*|kup\w*|plat\w*|plac\w*)\b/,
+];
+const WILL_NOT = /\b(?:won't|will not|not going to|not gonna|don't want|necu|ne zelim|nema sanse|no quiero|never will|nikad necu)\b/;
+/** He says he will open the locked photo he has, that he never bought one before, or asks how to open it. */
+export const readyToOpen = (fanText) => {
+  const text = flat(fanText);
+  return !WILL_NOT.test(text) && [...WILL_OPEN, ...NEVER_BOUGHT].some((r) => r.test(text));
+};
+
+const DOUBT_PIC = String.raw`(?:photos?|pics?|pictures?|images?|fotos?|slik\w*|fotk\w*|bild\w*)`;
+const DOUBTS_PHOTOS = [
+  new RegExp(String.raw`\b(?:can'?t|cannot|can not|couldn'?t|isn'?t|aren'?t|not) (?:be )?(?:a )?(?:real|genuine|true|yours|you)\b.{0,20}\b${DOUBT_PIC}\b`),
+  new RegExp(String.raw`\b${DOUBT_PIC}\b.{0,25}\b(?:can'?t be|cannot be|isn'?t|aren'?t|are not|is not|not|nisu|nije) (?:\w+ )?(?:real|genuine|yours|you|prav\w*|stvarn\w*|tvoj\w*)\b`),
+  new RegExp(String.raw`\b(?:fake|ai|a\.i\.?|generated|photoshop\w*|edited|filters?|lazn\w*|falsas?|stolen|ukraden\w*)\b.{0,20}\b${DOUBT_PIC}\b`),
+  new RegExp(String.raw`\b${DOUBT_PIC}\b.{0,25}\b(?:fake|ai|a\.i|generated|photoshop\w*|edited|lazn\w*|falsas?|stolen|ukraden\w*)\b`),
+  new RegExp(String.raw`\b(?:are|is|jesu li|jel su|da li su|son)\b.{0,20}\b${DOUBT_PIC}\b.{0,20}\b(?:real|prav\w*|stvarn\w*|reales|really you)\b`),
+  new RegExp(String.raw`\b(?:it'?s|is it|is that|is this|so it'?s|that'?s|this is) not? ?(?:really )?(?:you|u)\b.{0,20}\b${DOUBT_PIC}\b`),
+  new RegExp(String.raw`\b(?:is it|is that|is this) (?:really )?(?:you|u)\b.{0,12}\b(?:on|in)\b.{0,12}\b${DOUBT_PIC}\b`),
+  new RegExp(String.raw`\bsame ${DOUBT_PIC}\b.{0,40}\b(?:instagram|insta|ig|profile|account|site)\b`),
+  /\bwhich (?:one )?(?:of (?:these|those|them) )?.{0,12}\bis (?:the )?real\b/,
+];
+/** He doubts the photos are real or hers. */
+export const doubtsPhotos = (fanText) => String(fanText ?? "").split("\n").some((line) => DOUBTS_PHOTOS.some((r) => r.test(flat(line))));
+
 /** Her line says what it costs and that it opens by paying. */
 export const explainsPayment = (text) => NAMES_PRICE.test(flat(text)) && NAMES_PAYING.test(flat(text));
 /** How many of her own lines in the last 24 h said the price and that it opens by paying. */
