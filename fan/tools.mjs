@@ -844,6 +844,9 @@ export function otherColour(his, hers) {
 // Owner, 31 Dec 2026: a set sold in parts. Only to a fan who has bought: never-paid fans left the bigger offers locked.
 const PART_BUYERS_ONLY = "Not sent: parts of a set are for a fan who has bought before. His first unlock is one single: send_photo kind paid.";
 const PART_ASK_ONLY = "Not sent: he gets one single photo, and only on his own ask (send_photo kind paid). No set parts and no choice of prices for him.";
+const HISTORY_UNREAD = "Not sent: what he already has cannot be read right now, so no photo goes out in this reply. Answer him in words only with send_reply.";
+const JUST_GOT_IT = "Not sent: he already has this photo. Call it again for another one, or answer in words.";
+const JUST_BOUGHT = "Not sent: he has just bought from you while you were writing. Read the chat again (read_chat) and react to that first, warmly. Send a new offer only if it still fits after that.";
 const PART_COUNT = { one: 1, two: 2 };
 /** The same number between 0 and 1 for the same fan every time, so the set shown before a choice is the set he gets after it. */
 const steady = (fanUuid) => {
@@ -1325,10 +1328,10 @@ export class JobTools {
     return WRONG_LANGUAGE[problem];
   }
 
-  async readChat(wanted) {
+  async readChat(wanted, { fresh = false } = {}) {
     const c = this.chatCache;
-    if (c && c.wanted >= wanted && c.sentUuid === this.sentUuid && this.now() - c.at < CHAT_CACHE_MS) return (await c.p).slice(0, wanted);
-    const p = this.#readChat(wanted);
+    if (!fresh && c && c.wanted >= wanted && c.sentUuid === this.sentUuid && this.now() - c.at < CHAT_CACHE_MS) return (await c.p).slice(0, wanted);
+    const p = this.#readChat(wanted, fresh);
     this.chatCache = { wanted, sentUuid: this.sentUuid, at: this.now(), p };
     p.catch(() => {
       if (this.chatCache?.p === p) this.chatCache = null;
@@ -1418,15 +1421,56 @@ export class JobTools {
     return null;
   }
 
-  async #readChat(wanted) {
-    const messages = [];
-    let page = await this.api.fetchMessages(this.fanUuid);
-    messages.push(...page);
-    while (messages.length < wanted && page.length === PAGE_SIZE) {
-      page = await this.api.fetchMessages(this.fanUuid, page.at(-1).uuid);
-      messages.push(...page);
+  /**
+   * 31 Dec 2026 (one reply read the same long chat three times, 27 calls, and Fanvue's limit of 200 a minute made replies wait):
+   * the newest page is always read live; the older pages are read once per reply and joined to it. Nothing is kept for the next
+   * reply. Before a paid photo goes out the whole chat is read again (#changedSince), since he may have opened an older lock.
+   */
+  async #readChat(wanted, fresh = false) {
+    const messages = [...(await this.api.fetchMessages(this.fanUuid, undefined, { fresh }))];
+    let more = messages.length === PAGE_SIZE;
+    const joint = more && this.keptChat ? this.keptChat.list.findIndex((m) => m.uuid === messages.at(-1).uuid) : -1;
+    if (joint >= 0) {
+      messages.push(...this.keptChat.list.slice(joint + 1));
+      more = this.keptChat.more;
     }
+    while (messages.length < wanted && more) {
+      const page = await this.api.fetchMessages(this.fanUuid, messages.at(-1).uuid);
+      messages.push(...page);
+      more = page.length === PAGE_SIZE;
+    }
+    this.keptChat = { list: messages, more };
     return messages.slice(0, wanted);
+  }
+
+  /**
+   * 31 Dec 2026, agreed with the owner: the last look before a photo leaves, after the typing pause. The chat is read live (all of it
+   * for a paid photo). Null when nothing changed; otherwise the refusal: the history cannot be read (words only), the chat moved on,
+   * he already has the photo, or he bought something while she was writing.
+   */
+  async #changedSince(uuids, paid = false) {
+    const before = this.lastHistory;
+    if (paid) this.keptChat = null;
+    const chat = await this.readChat(SALES_HISTORY_MESSAGES, { fresh: true }).catch(() => null);
+    if (!chat || !(await this.#everSentMedia())) return refuse(HISTORY_UNREAD);
+    if (!this.#anchorOk(chat)) {
+      this.wroteAgain = true;
+      return refuse("The chat changed. Send nothing more. Stop here.");
+    }
+    const now = await this.#history(chat);
+    if (uuids.some((u) => now.seen.has(u) && !before?.seen.has(u))) return refuse(JUST_GOT_IT);
+    if (paid && now.bought > (this.boughtKnown ?? now.bought)) {
+      this.boughtKnown = now.bought;
+      return refuse(JUST_BOUGHT);
+    }
+    return null;
+  }
+
+  /** The id of what was just sent: the one Fanvue answered with, else the newest message when it is hers. */
+  async #sentAs(id) {
+    if (id) return id;
+    const newest = (await this.api.fetchMessages(this.fanUuid).catch(() => []))[0];
+    return newest && newest.sender.uuid !== this.fanUuid ? newest.uuid : undefined;
   }
 
   /** True while a buyer's free photo after two locked offers is owed, he is not leaving, and an unseen free one is there. */
@@ -1679,7 +1723,9 @@ export class JobTools {
 
     // A new line can turn a serious reply question into banter. Re-read that turn instead of sending the older answer.
     // Other replies keep the existing one-message rebase (#anchorHolds).
-    const latest = await api.fetchMessages(fanUuid, undefined, { fresh: true });
+    const latest = this.keptChat
+      ? (await this.readChat(SALES_HISTORY_MESSAGES, { fresh: true })).slice(0, PAGE_SIZE) // one live read, shared with the checks below
+      : await api.fetchMessages(fanUuid, undefined, { fresh: true });
     const anchorHolds = replyQuestion ? newestPersonal(latest)?.uuid === this.newestUuid : this.#anchorOk(latest);
     if (!anchorHolds) {
       this.wroteAgain = true;
@@ -2050,17 +2096,17 @@ export class JobTools {
   async #sendVoice(text) {
     const spoken = spokenText(text);
     if (!spoken) return false;
+    let sentId;
     try {
       const bytes = await this.speakFn(spoken);
       const mediaUuid = await this.api.uploadAudio(voiceName(bytes), "voice.mp3", bytes);
-      await this.api.sendVoice(this.fanUuid, mediaUuid);
+      sentId = await this.api.sendVoice(this.fanUuid, mediaUuid);
       this.wordsSent = true;
     } catch (err) {
       console.error(`voice failed${err?.status ? `: ${err.status}` : ""}`); // fixed text, never the line
       return false;
     }
-    const newest = (await this.api.fetchMessages(this.fanUuid).catch(() => []))[0];
-    this.sentUuid = newest && newest.sender.uuid !== this.fanUuid ? newest.uuid : undefined;
+    this.sentUuid = await this.#sentAs(sentId);
     this.replied = true;
     return true;
   }
@@ -2069,10 +2115,9 @@ export class JobTools {
   async #sendPart(text, verbatim = false) {
     const withVariation = verbatim ? text : withTypo(text);
     const outgoing = withVariation !== text && (costlyIdentityLine(withVariation) || claimsTyping(withVariation)) ? text : withVariation;
-    await this.api.sendText(this.fanUuid, outgoing);
+    const sentId = await this.api.sendText(this.fanUuid, outgoing);
     this.wordsSent = true; // 3-h review, 5 Dec 2026: a photo answering his question needs words in the same reply
-    const newest = (await this.api.fetchMessages(this.fanUuid).catch(() => []))[0];
-    this.sentUuid = newest && newest.sender.uuid !== this.fanUuid ? newest.uuid : undefined;
+    this.sentUuid = await this.#sentAs(sentId);
     this.replied = true;
   }
 
@@ -2086,7 +2131,11 @@ export class JobTools {
       // Photos of deleted messages count too; a failed read leaves the messages alone to decide.
       Promise.resolve()
         .then(() => this.api.sharedMedia(this.fanUuid))
-        .catch((err) => (console.log(`chat media read failed: ${err.status ?? "no api"}`), [])),
+        .catch((err) => {
+          if (!this.api.sharedMedia || err.status === 404) return []; // a brand-new chat has none
+          console.log(`chat media read failed: ${err.status ?? "error"}`);
+          throw err; // 31 Dec 2026: without it a photo he already has could go out, so no photo does
+        }),
     ])
       .then(([messages, shared]) => {
         const hers = messages.filter((m) => m.sender.uuid !== this.fanUuid);
@@ -2095,7 +2144,7 @@ export class JobTools {
         this.#locked = new Set(hers.flatMap((m) => (m.pricing && !m.purchasedAt ? m.mediaUuids ?? [] : [])).filter((u) => !open.has(u)));
         return new Set([...hers.flatMap((m) => m.mediaUuids ?? []), ...shared]);
       })
-      .catch(() => null);
+      .catch(() => ((this.#everSent = null), null)); // read again on the next try
     return this.#everSent;
   }
 
@@ -2117,6 +2166,8 @@ export class JobTools {
     const ever = await this.#everSentMedia();
     // A locked photo he never bought can be offered again as paid (owner, 26 Nov 2026), never free; salesHistory keeps the last 24 h blocked.
     if (ever) for (const u of ever) (this.#locked?.has(u) && !history.seen.has(u) ? history.offeredBefore : history.seen).add(u);
+    this.boughtKnown ??= history.bought;
+    this.lastHistory = history;
     return history;
   }
 
@@ -2226,13 +2277,14 @@ export class JobTools {
     const uuids = photos.slice(0, count);
     if (!uuids.length) return refuse("That set has no photo left for him. Answer in words.");
     if (this.replied) await this.#wait(typingDelayMs(text));
-    await api.sendPhotos(fanUuid, text, uuids);
+    const changed = await this.#changedSince(uuids);
+    if (changed) return changed;
+    const sentId = await api.sendPhotos(fanUuid, text, uuids);
     // Owner, 24 Nov 2026: the set stays open for him until every photo of it went out; then the note marks it used.
     const left = photos.length - uuids.length;
     if (!left) await api.putNotes(fanUuid, withUsedMomentSet(await api.getNotes(fanUuid), set.name)).catch(() => {});
     await this.#noteSent(uuids);
-    const newest = (await api.fetchMessages(fanUuid).catch(() => []))[0];
-    if (newest && newest.sender.uuid !== fanUuid) this.sentUuid = newest.uuid;
+    this.sentUuid = (await this.#sentAs(sentId)) ?? this.sentUuid;
     this.replied = true;
     this.momentSent = true;
     this.momentSets++;
@@ -2304,10 +2356,11 @@ export class JobTools {
     const uuids = [];
     while (uuids.length < count && bag.length) uuids.push(bag.splice(Math.floor(this.random() * bag.length), 1)[0]);
     if (this.replied) await this.#wait(typingDelayMs(text));
-    await api.sendPhotos(fanUuid, text, uuids);
+    const changed = await this.#changedSince(uuids);
+    if (changed) return changed;
+    const sentId = await api.sendPhotos(fanUuid, text, uuids);
     await this.#noteSent(uuids);
-    const newest = (await api.fetchMessages(fanUuid).catch(() => []))[0];
-    if (newest && newest.sender.uuid !== fanUuid) this.sentUuid = newest.uuid;
+    this.sentUuid = (await this.#sentAs(sentId)) ?? this.sentUuid;
     this.replied = true;
     this.photoSent = true;
     return ok(`Sent ${uuids.length} selfie${uuids.length > 1 ? "s" : ""}. ${bag.length ? "" : "That was the last unseen selfie for him."}`.trim());
@@ -2374,10 +2427,11 @@ export class JobTools {
       what = "one ppv photo";
     }
     if (this.replied) await this.#wait(typingDelayMs(text));
-    await api.sendPhotos(fanUuid, text, uuids);
+    const changed = await this.#changedSince(uuids);
+    if (changed) return changed;
+    const sentId = await api.sendPhotos(fanUuid, text, uuids);
     await this.#noteSent(uuids);
-    const newest = (await api.fetchMessages(fanUuid).catch(() => []))[0];
-    if (newest && newest.sender.uuid !== fanUuid) this.sentUuid = newest.uuid;
+    this.sentUuid = (await this.#sentAs(sentId)) ?? this.sentUuid;
     this.replied = true;
     this.photoSent = true;
     const map = poolShows(pool);
@@ -2414,10 +2468,11 @@ export class JobTools {
     const uuids = pick ? [pick] : [];
     if (!uuids.length) return refuse(pool ? "No unseen photo is left for him at all. Thank him in words only." : "The photo stock could not be read this time. Thank him in words only.");
     if (this.replied) await this.#wait(typingDelayMs(text));
-    await api.sendPhotos(fanUuid, text, uuids);
+    const changed = await this.#changedSince(uuids);
+    if (changed) return changed;
+    const sentId = await api.sendPhotos(fanUuid, text, uuids);
     await this.#noteSent(uuids);
-    const newest = (await api.fetchMessages(fanUuid).catch(() => []))[0];
-    if (newest && newest.sender.uuid !== fanUuid) this.sentUuid = newest.uuid;
+    this.sentUuid = (await this.#sentAs(sentId)) ?? this.sentUuid;
     this.replied = true;
     this.photoSent = true;
     const shows = poolShows(pool).get(pick);
@@ -2455,11 +2510,12 @@ export class JobTools {
     const uuids = this.#unseenFree(await this.#getPool(), history, wanted);
     if (!uuids.length) return refuse("No other photo is left for him. Say a short sorry in words with send_reply and call ready_for_offer.");
     if (this.replied) await this.#wait(typingDelayMs(text));
-    await api.sendPhotos(fanUuid, text, uuids);
+    const changed = await this.#changedSince(uuids);
+    if (changed) return changed;
+    const sentId = await api.sendPhotos(fanUuid, text, uuids);
     await api.putNotes(fanUuid, withReplacement(await api.getNotes(fanUuid), this.now())).catch(() => {});
     await this.#noteSent(uuids);
-    const newest = (await api.fetchMessages(fanUuid).catch(() => []))[0];
-    if (newest && newest.sender.uuid !== fanUuid) this.sentUuid = newest.uuid;
+    this.sentUuid = (await this.#sentAs(sentId)) ?? this.sentUuid;
     this.replied = true;
     this.photoSent = true;
     return ok(`Sent ${uuids.length} other photo${uuids.length > 1 ? "s" : ""} free with your apology.`);
@@ -2507,10 +2563,11 @@ export class JobTools {
     const from = atTier(fresh.length ? fresh : above, Math.min(Math.max(got, 1) + 1, 5));
     const photo = from[Math.floor(this.random() * from.length)];
     if (this.replied) await this.#wait(typingDelayMs(text));
-    await api.sendPhotos(fanUuid, text, [photo.uuid]);
+    const changed = await this.#changedSince([photo.uuid]);
+    if (changed) return changed;
+    const sentId = await api.sendPhotos(fanUuid, text, [photo.uuid]);
     await this.#noteSent([photo.uuid]);
-    const newest = (await api.fetchMessages(fanUuid).catch(() => []))[0];
-    if (newest && newest.sender.uuid !== fanUuid) this.sentUuid = newest.uuid;
+    this.sentUuid = (await this.#sentAs(sentId)) ?? this.sentUuid;
     this.replied = true;
     this.photoSent = true;
     return ok(`Gift sent unlocked, one photo from ${tierName(photo.tier)}.${photo.shows ? ` It shows: ${photo.shows}.` : ""} No new offer in this reply.`);
@@ -2630,11 +2687,12 @@ export class JobTools {
     this.picked = null;
     if (picked.kind === "photo") {
       if (this.replied) await this.#wait(typingDelayMs(text));
-      await api.sendPhoto(fanUuid, text, picked.uuid, priceUsd * 100);
+      const changed = await this.#changedSince([picked.uuid], true);
+      if (changed) return changed;
+      const sentId = await api.sendPhoto(fanUuid, text, picked.uuid, priceUsd * 100);
       this.paidSent = true;
       await this.#noteSent([picked.uuid]);
-      const newest = (await api.fetchMessages(fanUuid).catch(() => []))[0];
-      if (newest && newest.sender.uuid !== fanUuid) this.sentUuid = newest.uuid;
+      this.sentUuid = (await this.#sentAs(sentId)) ?? this.sentUuid;
       this.replied = true;
       this.photoSent = true;
       const shows = poolShows(pool).get(picked.uuid);
@@ -2646,12 +2704,14 @@ export class JobTools {
     if (this.replied) await this.#wait(typingDelayMs(text));
     // Owner, 3 Dec 2026: the set's own preview in front when it has one; otherwise every photo locked, no preview.
     const media = pack.preview ? [pack.preview, ...pack.photos] : pack.photos;
-    if (media.length === 1) await api.sendPhoto(fanUuid, text, media[0], priceUsd * 100);
-    else await api.sendPpvPack(fanUuid, text, media, pack.preview ?? undefined, priceUsd * 100);
+    const changed = await this.#changedSince(pack.photos, true);
+    if (changed) return changed;
+    const sentId = media.length === 1
+      ? await api.sendPhoto(fanUuid, text, media[0], priceUsd * 100)
+      : await api.sendPpvPack(fanUuid, text, media, pack.preview ?? undefined, priceUsd * 100);
     this.paidSent = true;
     await this.#noteSent(media);
-    const newest = (await api.fetchMessages(fanUuid).catch(() => []))[0];
-    if (newest && newest.sender.uuid !== fanUuid) this.sentUuid = newest.uuid;
+    this.sentUuid = (await this.#sentAs(sentId)) ?? this.sentUuid;
     this.replied = true;
     this.photoSent = true;
     const map = poolShows(pool);
@@ -2769,11 +2829,12 @@ export class JobTools {
     }
 
     if (this.replied) await this.#wait(typingDelayMs(text));
-    await api.sendPhoto(fanUuid, text, photo, kind === "paid" ? priceUsd * 100 : undefined);
+    const changed = await this.#changedSince([photo], kind === "paid");
+    if (changed) return changed;
+    const sentId = await api.sendPhoto(fanUuid, text, photo, kind === "paid" ? priceUsd * 100 : undefined);
     if (kind === "paid") this.paidSent = true;
     await this.#noteSent([photo]);
-    const newest = (await api.fetchMessages(fanUuid).catch(() => []))[0];
-    if (newest && newest.sender.uuid !== fanUuid) this.sentUuid = newest.uuid;
+    this.sentUuid = (await this.#sentAs(sentId)) ?? this.sentUuid;
     this.replied = true;
     this.photoSent = true;
     const shows = poolShows(pool).get(photo);

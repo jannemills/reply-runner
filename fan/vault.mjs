@@ -35,5 +35,10 @@ export async function readVault(api, pauseMs = PAUSE_MS) {
     media[name] = (await patiently(() => api.listFolderMedia(name))).map(slim);
     if (pauseMs) await new Promise((r) => setTimeout(r, pauseMs));
   }
-  return { folders: folders.map((f) => ({ name: f.name, createdAt: f.createdAt })), media };
+  // 31 Dec 2026: what is in her posts and scheduled mass messages is the same for every fan too. If either cannot be read it is
+  // left out, and each reply job reads that list itself as before.
+  const extra = {};
+  for (const [key, read] of [["posted", "listPostedMedia"], ["scheduled", "listScheduledMassMedia"]])
+    if (api[read]) await patiently(() => api[read]()).then((set) => (extra[key] = [...set]), () => {});
+  return { folders: folders.map((f) => ({ name: f.name, createdAt: f.createdAt })), media, ...extra };
 }

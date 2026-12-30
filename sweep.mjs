@@ -7,6 +7,7 @@ import { readVault } from "./fan/vault.mjs";
 import { ignoreLiftDue, joinedAt, justJoined, needsReply, newestPersonal, researchNeedsReply, withIgnoreLift, ownerAnswered, ownerHoldAt, withoutOwnerHold } from "./fan/chat.mjs";
 
 const IGNORE_LIFT_HOURS = 72;
+const LIGHT_CHAT_PAGES = 5; // the 250 chats with the newest messages
 
 const { WORKER_URL, JOB_SECRET } = process.env;
 const headers = { "x-job-secret": JOB_SECRET, "Content-Type": "application/json" };
@@ -19,6 +20,14 @@ if (res.status === 404) {
   const ctx = await res.json();
   const api = createApi(ctx.token);
   const result = {};
+  // 31 Dec 2026: a sweep read every chat list in full every 2 minutes, about half of Fanvue's 200 calls a minute, and replies had to
+  // wait. The Worker now asks for a full one every 10 minutes and light ones between: the newest chats, everyone unanswered and who is
+  // online. A light sweep leaves out whatever needs a full list, so the Worker keeps what it has.
+  const light = !!ctx.light && !ctx.researchOnly;
+  if (light) {
+    api.readLight(LIGHT_CHAT_PAGES);
+    result.light = true;
+  }
   const skip = new Set([...ctx.excluded, ...ctx.skip]);
   const allowed = new Set(ctx.allowed ?? []); // test mode: when set, only these fans are answered and listed
   const inScope = (fan) => !allowed.size || allowed.has(fan);
@@ -34,6 +43,7 @@ if (res.status === 404) {
     const found = await api.listCreatorChats().catch(() => new Set());
     result.creators = [...found];
     for (const creator of new Set([...(ctx.research ?? []), ...(ctx.buyerCreators ?? []), ...found])) {
+      if (!api.mayBeHisTurn(creator, !light || retry.has(creator))) continue; // the chat list, which is live, already shows our own message as the newest
       const messages = await api.fetchMessages(creator);
       if (!researchNeedsReply(messages, creator)) continue;
       const newest = messages[0];
@@ -119,10 +129,10 @@ if (res.status === 404) {
   }
 
   try {
-    const [spenders, subscribers] = await Promise.all([api.listSpenderFans(), api.listSubscriberFans()]);
-    result.supporters = [...new Set([...spenders, ...subscribers])];
-    result.spenders = [...new Set(spenders)]; // no quiet hours for fans who have spent money (owner, 6 Nov 2026)
-    result.subscribers = [...new Set(subscribers)]; // owner, 12 Nov 2026: active subscribers are treated highest after VIPs
+    const [spenders, subscribers] = await Promise.all([light ? [] : api.listSpenderFans(), api.listSubscriberFans()]);
+    if (!light) result.supporters = [...new Set([...spenders, ...subscribers])];
+    if (!light) result.spenders = [...new Set(spenders)]; // no quiet hours for fans who have spent money (owner, 6 Nov 2026)
+    if (!light) result.subscribers = [...new Set(subscribers)]; // owner, 12 Nov 2026: active subscribers are treated highest after VIPs
     // 23 Dec 2026 (a subscribed creator was left unanswered): a creator who subscribes is answered like a newcomer (owner, 22 Dec), but
     // every unanswered list above leaves creators out, so a message the webhook missed was never picked up again.
     const queuedAlready = new Set(result.candidates.map((c) => c.fan));
@@ -154,7 +164,7 @@ if (res.status === 404) {
     // 30 Dec 2026: over the limit the newest chats are still used, and the dashboard says so. The Worker replaces its saved "ignore"
     // and English lists with what it gets, so those two are sent only from a full read.
     const cut = api.fanChatsCut();
-    if (cut) {
+    if (cut && !light) {
       result.error ??= `chat list too long: only the newest ${cut} chats read, raise FAN_CHAT_PAGES`;
       console.log(`WARNING: chat list too long, only the newest ${cut} chats read`);
     }
@@ -179,6 +189,7 @@ if (res.status === 404) {
     // add threw first and the ignore and English lists were never refreshed. Report them first, and treat a missing test list as non-fatal.
     const missing = allFans.filter((f) => !f.lists.includes(ctx.testListUuid) && !excluded.has(f.uuid) && inScope(f.uuid)).map((f) => f.uuid);
     result.listed = 0;
+    if (!light) result.fanIds = allFans.map((f) => f.uuid); // handed back to the light sweeps, so everyone's online status is still seen
     if (missing.length) {
       try {
         await api.addToList(ctx.testListUuid, missing);
@@ -194,7 +205,7 @@ if (res.status === 404) {
   // Owner, 28 Dec 2026: a fan on "realna" she has answered herself is given back to the replier and taken off the list, also
   // when he has not written again.
   try {
-    if (allFans && ctx.realnaListUuid) {
+    if (allFans && !light && ctx.realnaListUuid) {
       for (const f of allFans.filter((x) => x.lists.includes(ctx.realnaListUuid))) {
         const messages = await api.fetchMessages(f.uuid);
         const notes = await api.getNotes(f.uuid);
@@ -209,7 +220,7 @@ if (res.status === 404) {
 
   // Owner, 10 Dec 2026: every fan stopped as under 18 is on "ignore", those stopped before this rule too.
   try {
-    if (allFans && ctx.ignoreListUuid) {
+    if (allFans && !light && ctx.ignoreListUuid) {
       const underage = new Set(ctx.underage ?? []);
       const missing = allFans.filter((f) => underage.has(f.uuid) && !f.lists.includes(ctx.ignoreListUuid)).map((f) => f.uuid);
       if (missing.length) await api.addToList(ctx.ignoreListUuid, missing);
@@ -235,7 +246,7 @@ if (res.status === 404) {
   // to him after a quiet spell. Polled here because presence webhooks may never arrive. Offline is reported only for the
   // fans the Worker watches.
   try {
-    const fans = allFans ? allFans.map((f) => f.uuid).filter((f) => !excluded.has(f) && inScope(f)) : [];
+    const fans = allFans ? [...new Set([...allFans.map((f) => f.uuid), ...(light ? ctx.fanIds ?? [] : [])])].filter((f) => !excluded.has(f) && inScope(f)) : [];
     if (fans.length) {
       const { online, offline } = await api.onlineStatuses(fans);
       const watch = new Set(ctx.watch ?? []);
@@ -250,7 +261,7 @@ if (res.status === 404) {
   // Worker, which applies the cooldown, daily cap, quiet hours and the runner's own "already nudged" checks.
   try {
     const days = Math.min(Number(ctx.winbackDays) || 0, Number(ctx.winbackGapDays) || Infinity);
-    if (days > 0 && allFans) {
+    if (days > 0 && allFans && !light) {
       const cutoff = Date.now() - days * 86_400_000;
       result.dormant = allFans
         .filter((f) => f.lastAt && f.lastAt < cutoff && !f.lastByFan && !excluded.has(f.uuid) && inScope(f.uuid) && !skip.has(f.uuid) && !(ctx.ignoreListUuid && f.lists.includes(ctx.ignoreListUuid)))

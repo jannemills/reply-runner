@@ -94,6 +94,9 @@ export function createApi(token, base = process.env.FAN_API_URL || "https://api.
     throw new FanError(0, `${path.split("?")[0]} too long to read in full`);
   }
 
+  /** Only the newest page of a list: what changed since the saved copy was made. */
+  const newestPage = async (path) => (await (await call(`${path}${path.includes("?") ? "&" : "?"}size=${PAGE_SIZE}&page=1`)).json()).data ?? [];
+
   // 1 Dec 2026: with 70+ vault folders a job read the same ones several times over and Fanvue answered 429, so replies were
   // lost. One read per job; a failed read is not kept.
   const vaultReads = new Map();
@@ -111,8 +114,11 @@ export function createApi(token, base = process.env.FAN_API_URL || "https://api.
   };
 
   const fansBy = async (query, maxPages) => new Set((await pages(`/chats?${query}`, maxPages)).map((chat) => chat.user.uuid));
+  // 31 Dec 2026: a light sweep reads only the newest pages of these long lists; the full read comes every few sweeps (see sweep.mjs).
+  let lightPages = 0;
+  const upTo = (full, light = 1) => (lightPages ? [light, () => {}] : [full]);
   let subscribers; // one read per job, shared by the two subscriber lists
-  const subscriberChats = () => (subscribers ??= pages("/chats?filter=subscribers", 40));
+  const subscriberChats = () => (subscribers ??= pages("/chats?filter=subscribers", ...upTo(40)));
 
   // 30 Dec 2026: the limit was 20 pages (1,000 chats). The account passed it on 29 Dec at 04:23 UTC and both reads failed on every
   // sweep, so silent newcomers, re-subscribers and come-online nudges got nothing for 19 hours. Newest chats come first, so a list
@@ -120,7 +126,7 @@ export function createApi(token, base = process.env.FAN_API_URL || "https://api.
   let fanChats;
   let fanChatsCut = 0; // chats read when the list was longer than the limit, else 0
   const allFanChats = () =>
-    (fanChats ??= pages("/chats?filter=exclude_creators", FAN_CHAT_PAGES, (read) => (fanChatsCut = read)).then(
+    (fanChats ??= pages("/chats?filter=exclude_creators", lightPages || FAN_CHAT_PAGES, (read) => (fanChatsCut = read)).then(
       (chats) => [...new Map(chats.map((chat) => [chat.user.uuid, chat])).values()], // a chat can move to another page during the read
       (err) => ((fanChats = undefined), Promise.reject(err)),
     ));
@@ -164,11 +170,12 @@ export function createApi(token, base = process.env.FAN_API_URL || "https://api.
   async function send(fanUuid, body) {
     const res = await call(`/chats/${fanUuid}/message`, { method: "POST", body: JSON.stringify(body) });
     const uuid = (await res.json().catch(() => null))?.messageUuid;
-    if (!uuid) return;
+    if (!uuid) return undefined;
     addTail(liveState(fanUuid), {
       uuid, text: body.text ?? "", sentAt: new Date().toISOString(), sender: { uuid: "her" }, type: "SINGLE_RECIPIENT", hasMedia: !!body.mediaUuids?.length,
       mediaUuids: body.mediaUuids ?? [], pricing: body.price ? { USD: { price: body.price } } : null, purchasedAt: null, appUuid: "sent",
     });
+    return uuid;
   }
 
   return {
@@ -185,6 +192,12 @@ export function createApi(token, base = process.env.FAN_API_URL || "https://api.
     },
     /** How many messages the chat list counted as unread when it showed a message the list lacks. */
     unreadCount: (fanUuid) => live.get(fanUuid)?.unread ?? 0,
+    /** Light sweep: read only this many of the newest pages of the chat list, and one of the other long lists. */
+    readLight(chatPages) {
+      lightPages = chatPages;
+    },
+    /** Whether the chat's newest message may be his, from the lists read in this job; `unseen` for a chat none of them showed. */
+    mayBeHisTurn: (uuid, unseen = true) => (listRows.has(uuid) ? !listRows.get(uuid).lastMessage || maybeHisTurn(listRows.get(uuid)) : unseen),
     /** Runs a send tool with every Fanvue call allowed to wait out 429s until `ms` from now (under the 150 s tool timeout). */
     async patient(ms, fn) {
       patientTools += 1;
@@ -204,7 +217,7 @@ export function createApi(token, base = process.env.FAN_API_URL || "https://api.
     // The "creators" smart list is not a reliable filter (it returned fans too), so each chat's own isCreator decides.
     // Archived chats are not in the normal list, and many creators sit there (owner, 4 Nov 2026), so both are read.
     async listCreatorChats() {
-      const [active, archived] = await Promise.all([pages("/chats?smartListIds=creators", 10), pages("/chats?filter=archived", 10)]);
+      const [active, archived] = await Promise.all([pages("/chats?smartListIds=creators", ...upTo(10)), pages("/chats?filter=archived", ...upTo(10))]);
       return new Set([...active, ...archived].filter((chat) => chat.isCreator === true).map((chat) => chat.user.uuid));
     },
     /** True when the other side of this chat is a creator account. */
@@ -297,23 +310,23 @@ export function createApi(token, base = process.env.FAN_API_URL || "https://api.
       } catch {}
     },
     async sendText(fanUuid, text) {
-      await send(fanUuid, { text });
+      return send(fanUuid, { text });
     },
     /** One photo, free or with a price in cents (minimum 300). */
     async sendPhoto(fanUuid, text, mediaUuid, priceCents) {
-      await send(fanUuid, { text, mediaUuids: [mediaUuid], ...(priceCents ? { price: priceCents } : {}) });
+      return send(fanUuid, { text, mediaUuids: [mediaUuid], ...(priceCents ? { price: priceCents } : {}) });
     },
     /** Several photos in one paid message (price in cents, minimum 300) with one free preview. */
     async sendPpvPack(fanUuid, text, mediaUuids, previewUuid, priceCents) {
-      await send(fanUuid, { text, mediaUuids, mediaPreviewUuid: previewUuid, price: priceCents });
+      return send(fanUuid, { text, mediaUuids, mediaPreviewUuid: previewUuid, price: priceCents });
     },
     /** Several photos in one free message. */
     async sendPhotos(fanUuid, text, mediaUuids) {
-      await send(fanUuid, { text, mediaUuids });
+      return send(fanUuid, { text, mediaUuids });
     },
     /** One voice note: audio media with no text. Upload it with uploadAudio first and wait until it is ready. */
     async sendVoice(fanUuid, mediaUuid) {
-      await send(fanUuid, { mediaUuids: [mediaUuid] });
+      return send(fanUuid, { mediaUuids: [mediaUuid] });
     },
     /**
      * Uploads audio bytes to the vault (needs the write:media scope) and returns the mediaUuid once Fanvue has processed it.
@@ -425,13 +438,16 @@ export function createApi(token, base = process.env.FAN_API_URL || "https://api.
     listFolderMedia: (folder) => once(`media:${folder}`, async () => vault?.media?.[folder] ?? pages(`/vault/folders/${encodeURIComponent(folder)}/media`, 6)),
     /** Media in every post, scheduled and unpublished ones included. */
     async listPostedMedia() {
-      const posts = await pages("/posts?includeUnpublished=true", 20);
-      return new Set(posts.flatMap((p) => [...(p.mediaUuids ?? []), ...(p.mediaPreviewUuid ? [p.mediaPreviewUuid] : [])]));
+      // 31 Dec 2026: the same for every fan, so the saved copy is used and only the newest page is read live.
+      const saved = vault?.posted;
+      const posts = saved ? await newestPage("/posts?includeUnpublished=true") : await pages("/posts?includeUnpublished=true", 20);
+      return new Set([...(saved ?? []), ...posts.flatMap((p) => [...(p.mediaUuids ?? []), ...(p.mediaPreviewUuid ? [p.mediaPreviewUuid] : [])])]);
     },
     /** Media in mass messages that are still scheduled, so a photo meant as a gift later is never sold now. */
     async listScheduledMassMedia() {
-      const mass = await pages("/chats/mass-messages", 10);
-      return new Set(mass.filter((m) => m.status === "SCHEDULED").flatMap((m) => m.mediaUuids ?? []));
+      const saved = vault?.scheduled;
+      const mass = saved ? await newestPage("/chats/mass-messages") : await pages("/chats/mass-messages", 10);
+      return new Set([...(saved ?? []), ...mass.filter((m) => m.status === "SCHEDULED").flatMap((m) => m.mediaUuids ?? [])]);
     },
   };
 }

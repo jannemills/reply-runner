@@ -243,8 +243,8 @@ if (jobRes.status === 404) {
       const lastOurs = latest[0] && latest[0].sender.uuid !== fanUuid ? Date.parse(latest[0].sentAt) || 0 : 0;
       if (lastOurs && Date.now() - lastOurs < 5 * 60_000) return void (await post("", { done: true, skipped: "answered" }));
       const english = !!job.usaListUuid && (await api.fanLists(fanUuid).catch(() => [])).includes(job.usaListUuid);
-      await api.sendText(fanUuid, thanksText(engaged, messages.filter((m) => m.sender.uuid === fanUuid).map((m) => m.text), { english }));
-      const sent = (await api.fetchMessages(fanUuid).catch(() => []))[0];
+      const sentId = await api.sendText(fanUuid, thanksText(engaged, messages.filter((m) => m.sender.uuid === fanUuid).map((m) => m.text), { english }));
+      const sent = sentId ? { uuid: sentId, sender: { uuid: "her" } } : (await api.fetchMessages(fanUuid).catch(() => []))[0];
       return void (await post("", { done: true, followUp: true, replied: true, sentUuid: sent && sent.sender.uuid !== fanUuid ? sent.uuid : undefined }));
     }
     const hasWritten = messages.some((m) => m.sender.uuid === fanUuid);
@@ -430,7 +430,10 @@ if (jobRes.status === 404) {
         console.log("preflight: photo step owed");
       }
     }
-    const gated = { call: async (name, args) => ((await safeP) ? tools.call(name, args) : { text: "Stop here.", isError: true }) };
+    // 31 Dec 2026 (a trickster was tried again and again): his message is what the filter blocks, so stop_trickster was refused too
+    // and he never reached "ignore". That one tool, which only stops him, still works after a block; nothing else does.
+    const mayStop = async (name) => name === "stop_trickster" && (await verdictP.catch(() => null))?.verdict === "blocked";
+    const gated = { call: async (name, args) => ((await safeP) || (await mayStop(name)) ? tools.call(name, args) : { text: "Stop here.", isError: true }) };
     const server = await startToolServer(gated, toolsFor(!!job.freePpv));
     try {
       console.log(`model: ${/^claude-[a-z0-9-]+$/.test(String(agent.model)) ? agent.model : `other (${typeof agent.model}; keys ${Object.keys(agent).filter((k) => /^[a-zA-Z]{1,20}$/.test(k)).join(",")})`}`); // a model id or key names, never chat text
@@ -461,7 +464,7 @@ if (jobRes.status === 404) {
       await jobApi.flushNotes().catch(() => console.log("notes write failed"));
     }
     const verdict = await verdictP; // a filter that failed fails the job, as before
-    if (verdict.verdict === "blocked") return void (await post("", { blocked: verdict.category }));
+    if (verdict.verdict === "blocked") return void (await post("", { blocked: verdict.category, ...(tools.stopped || tools.alerts.length ? { done: true, ...tools.report() } : {}) }));
     // 24 Nov 2026: every send was refused with 400 (he cannot be contacted): report it as the failure it is, so the Worker stops retrying him.
     const report = tools.report();
     if (server.cannotContact() && !report.replied && !report.sentUuid) return void (await post("", { error: "cannot contact", errorStatus: 400 }));
