@@ -431,7 +431,7 @@ const ASK_ONLY =
   "Not sent: nothing locked goes to him unless he asks for it himself. Locks he did not ask for stay closed and push him away. " +
   "Answer his last line with send_reply: his words, him, a tease, a piece of you. If he did ask to see something in words the system missed, call it again with his exact words in his_ask.";
 const REAL_LIFE_NO_LOCK =
-  "Not sent: he is talking about meeting or calling for real. That is never answered with a locked photo. Answer him with send_reply: warm, plain and honest, with no promise and no hint that it may happen.";
+  "Not sent: he is talking about meeting or calling for real. That is never answered with a locked photo. Answer him with send_reply: warm and gentle, without spelling out why it cannot happen or turning him down, and with no promise or hint that it will.";
 const CHAT_CACHE_MS = 5_000; // one chat read serves the guards of one draft (9 Dec 2026)
 const HOT_NO_OFFER =
   "Not sent: he is hot right now (read his last lines), your last offer is not sitting unopened, and you are answering in words only. As soon as the chat turns hot we try to sell, a new fan included: " +
