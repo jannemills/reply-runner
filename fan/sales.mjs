@@ -706,8 +706,48 @@ export function pickPhoto(pool, kind, h, nude, random, vip = false, wants = [], 
     if (best > 0) from = from.filter((p) => wantScore(p, wants) === best);
   }
   // Owner, 29 Dec 2026: the price level the model chose; without one, the lowest level that fits. "any" is for unlocked gifts.
-  if (kind === "paid" && level !== "any") from = atTier(from, tierOf(level) ?? 1);
+  // 31 Dec 2026: a buyer whose level is not named stays at the folder of his last buy, not back at the lowest one.
+  if (kind === "paid" && level !== "any") from = atTier(from, tierOf(level) ?? h.lastTier ?? 1);
   return from.length ? from[Math.floor(random() * from.length)].uuid : null;
+}
+
+/**
+ * Owner, 31 Dec 2026: the price level folders also say what comes next after he is happy or unhappy with a paid single. The newest
+ * single he bought that sits in a level folder: { tier, usd }, `gift` = the level of an unlocked paid photo he got after it (he was not
+ * satisfied), `locked` = the level of a newer single he left locked. Messages are newest first; null when he bought no such single.
+ */
+export function lastLevel(pool, newestFirst, fanUuid) {
+  const tierIn = (m) => (m.mediaUuids?.length === 1 ? poolItem(pool, m.mediaUuids[0])?.tier ?? null : null);
+  const hers = newestFirst.filter((m) => m.sender?.uuid !== fanUuid && tierIn(m) != null);
+  const at = (m) => Date.parse(m.purchasedAt ?? m.sentAt) || 0;
+  const buy = hers.filter((m) => m.pricing && m.purchasedAt).sort((a, b) => at(b) - at(a))[0];
+  if (!buy) return null;
+  const after = hers.filter((m) => !m.purchasedAt && (Date.parse(m.sentAt) || 0) > at(buy));
+  const gift = after.find((m) => !m.pricing);
+  const locked = after.find((m) => m.pricing);
+  return { tier: tierIn(buy), usd: (buy.pricing?.USD?.price ?? 0) / 100, gift: gift ? tierIn(gift) : null, locked: locked ? tierIn(locked) : null };
+}
+
+/** The same for the model: which level comes next by his reaction. She judges the reaction; this only names the folders. */
+export function nextLevelText(pool, last, h) {
+  if (!last) return "";
+  const left = [...new Set(pool.ppv.filter((p) => !h.seen.has(p.uuid) && p.tier).map((p) => p.tier))].sort((a, b) => a - b);
+  if (!left.length) return "";
+  const named = (tier) => `level ${PPV_LEVELS.find((l) => l.tier === tier).key} (${tierName(tier)})`;
+  const base = Math.max(last.gift ?? last.tier, 2);
+  const same = atTier(left.map((tier) => ({ tier })), base)[0].tier;
+  const up = left.find((tier) => tier > base);
+  const price = last.usd ? `about $${last.usd}` : "his last price";
+  const climb = up ? `${named(up)}, one step up in price too` : "no higher folder is left: the boldest you have, or a whole set";
+  const stuck = last.locked != null && last.locked >= last.tier;
+  const lines = [`\nNext folder, by his reaction to the last single he bought (${tierName(last.tier)}${last.usd ? `, $${last.usd}` : ""}). What he asks to see comes before this.`];
+  if (last.gift) lines.push(`He was not satisfied and already got a free one from ${tierName(last.gift)}: his next paid one is ${named(same)} at ${price}. If he loved the gift: ${climb}.`);
+  else {
+    lines.push(stuck ? `Your later one from ${tierName(last.locked)} is still locked, so do not climb now: ${named(same)}, another kind of photo, at ${price}.` : `Happy (praise, heat, wants more): ${climb}.`);
+    lines.push(`Not satisfied (too little, not what he expected): send_upgrade_gift first, no offer in that reply; his next paid one then comes from the gift's folder at ${price}.`);
+    if (!stuck) lines.push(`Lukewarm, or he mentions money: ${named(same)} again, another kind of photo, at ${price}.`);
+  }
+  return lines.join(" ");
 }
 
 /** Whether a photo he could get now answers the ask: { nude, wants } say which part is covered by at least one candidate. */

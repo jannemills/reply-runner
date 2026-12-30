@@ -33,7 +33,7 @@ import { replacementDue, withReplacement, ignoreLiftDue,
 } from "./chat.mjs";
 import { withTypo } from "./typo.mjs";
 import { MAX_VOICE_WORDS, speak, spokenText, voiceName, wordCount } from "./voice.mjs";
-import { lockNag, LEVEL_WORDS, askCovered, cleanWants, atTier, tierName, poolShows, saysBusy, RETRY_AFTER_JOIN_DAYS, FREE_PER_DAY, VIP_FREE_PER_DAY, isSelfieFolder, buildPool, poolForFan, isFirstBuyer, freeTalkRun, sincePaidRun, lockedStall, stallDue, priceAnswers, poolItem, MAX_FREE_STREAK, VIP_MAX_FREE_STREAK, FREE_PER_HOUR, VIP_FREE_PER_HOUR, notBuyingRefusal, paidCandidates, photoRefusal, priceAnchorUsd, pickSet, pickSetPart, unfinishedSet, priceChoice, lastChoice, CHOICE_HOURS, pickPhoto, profileText, salesHistory, spentRefusal, turnsAwayMoney, sendsHimAway, saysGoodbye, raisesPaying, saysCannotPay, saysLoss, begsFreeUnlock, explainsUnlock, unlockExplanations, mentionsTip, tipInvites, hasTipped, asksForSelfie, rescueDue, freeWarmed, cannotOpen, explainsPayment, payExplanations, readyToOpen, doubtsPhotos } from "./sales.mjs";
+import { lockNag, LEVEL_WORDS, askCovered, cleanWants, atTier, tierName, poolShows, saysBusy, RETRY_AFTER_JOIN_DAYS, FREE_PER_DAY, VIP_FREE_PER_DAY, isSelfieFolder, buildPool, poolForFan, isFirstBuyer, freeTalkRun, sincePaidRun, lockedStall, stallDue, priceAnswers, poolItem, MAX_FREE_STREAK, VIP_MAX_FREE_STREAK, FREE_PER_HOUR, VIP_FREE_PER_HOUR, notBuyingRefusal, paidCandidates, photoRefusal, priceAnchorUsd, pickSet, pickSetPart, lastLevel, nextLevelText, unfinishedSet, priceChoice, lastChoice, CHOICE_HOURS, pickPhoto, profileText, salesHistory, spentRefusal, turnsAwayMoney, sendsHimAway, saysGoodbye, raisesPaying, saysCannotPay, saysLoss, begsFreeUnlock, explainsUnlock, unlockExplanations, mentionsTip, tipInvites, hasTipped, asksForSelfie, rescueDue, freeWarmed, cannotOpen, explainsPayment, payExplanations, readyToOpen, doubtsPhotos } from "./sales.mjs";
 
 const none = { type: "object", properties: {}, additionalProperties: false };
 
@@ -95,7 +95,7 @@ export const TOOLS = [
         text: { type: "string", description: "One short line that says nothing about what is in the photo." },
         price_usd: { type: "integer", minimum: 3, description: "Only for kind paid, on the second call, after you saw the picked photo. No upper limit: the most you judge he will pay for exactly that photo." },
         nude: { type: "boolean", description: "True only if the chat already promised him a nude." },
-        level: { type: "string", enum: ["dressed", "half", "nude", "highest"], description: "Only for kind paid: the price level folder to pick from, lowest to highest: dressed (PPV dressed), half (PPV half-dressed), nude (PPV no-dressed), highest (PPV highest price). Judge it from the situation: what he asked for, how hot he is, what he paid before. A fan who never paid gets the cheaper first-unlock photos, unless you pass half, nude or highest because he shows he could spend more. Pass the same value on both calls." },
+        level: { type: "string", enum: ["dressed", "half", "nude", "highest"], description: "Only for kind paid: the price level folder to pick from, lowest to highest: dressed (PPV dressed), half (PPV half-dressed), nude (PPV no-dressed), highest (PPV highest price). Judge it from the situation: what he asked for, how hot he is, what he paid before. For a buyer read_fan_profile names the next folder by how he reacted to his last one: happy = one up; not satisfied = send_upgrade_gift, then that folder near his last price. A fan who never paid gets the cheaper first-unlock photos, unless you pass half, nude or highest because he shows he could spend more. Pass the same value on both calls." },
         wants: { type: "array", maxItems: 3, items: { type: "string" }, description: "What he asked to see, as one to three plain English keywords (for example \"ass\", \"breasts\", \"face\", \"wet\", \"lingerie\", \"legs\", \"kitchen\"). Leave out when he asked for nothing specific." },
         his_ask: { type: "string", description: "For a fan who gets paid photos only on his own ask: the exact words in which he asked. Otherwise only for kind paid to a fan who never paid (above all a newcomer in his first day): if he asked to see you, said yes to your tease, got hot or showed he means to pay or unlock, in words the system missed, copy those exact words of his here. Leave out when he is only chatting." },
         his_seen: { type: "string", description: "Only for kind free to a fan who has bought: when he says he has already seen this, that the photo he just got or paid for is like one he had, or that it shows nothing new, copy those exact words of his here. A different free photo then goes out as your make-good, also right after a purchase: do it in this reply, before anything priced, with a short playful caption in his language (like \"and what about this one?\"). Never argue that it was different. Once per purchase." },
@@ -1033,11 +1033,12 @@ export class JobTools {
           ? `\nHis last purchase: $${history.lastBought.usd}${history.lastBought.count > 1 ? ` for ${history.lastBought.count} photos` : ""}, ${when(history.lastBought.at)} UTC. There is no price limit: if he bought without hesitating, the same price again is a miss, so go higher by a step he will still take (a few dollars under about $10, about a third above, more for a clearly bolder photo he asked for), or a pack with a preview for more money. Hold or lower it only after he left an offer locked, objected to a price or hinted at his budget.${recentBuys >= 3 ? ` He bought ${recentBuys} times in the last 3 hours: he may be full, so the next offer waits until he asks or brings new heat.` : ""}`
           : "";
         const answersText = history.offers.length ? `\nHis answers to your prices (newest first): ${priceAnswers(history.offers, this.now())}.` : "";
+        const nextText = pool && !this.askOnly && !this.noOffers && !this.noSale ? nextLevelText(pool, lastLevel(pool, await this.readChat(SALES_HISTORY_MESSAGES), this.fanUuid), history) : "";
         const open = pool ? unfinishedSet(pool, await this.readChat(SALES_HISTORY_MESSAGES), this.fanUuid, history, this.now()) : null;
         const setText = open && !this.askOnly && !this.noOffers && !this.noSale
           ? `\nHe has part of a set: ${open.got} bought, ${open.photos.length} more of the same scene left (send_ppv_pack part rest)${open.offered ? "; you already offered the rest and it stayed locked, so only when he asks for more" : ", your next offer on a warm message from him"}.`
           : "";
-        return ok(`${profileText(insights, history, this.rules)}\n${photos}${setText}${levelText}${tierText}${openText}${answersText}${boughtText}${holdText}`);
+        return ok(`${profileText(insights, history, this.rules)}\n${photos}${setText}${levelText}${tierText}${nextText}${openText}${answersText}${boughtText}${holdText}`);
       }
       case "send_photo":
         if (!(this.strangeTest && args.kind === "paid") && (await this.#firstReply())) return refuse(FIRST_REPLY_NO_PHOTO);
@@ -1377,7 +1378,7 @@ export class JobTools {
     }
     if (offer?.only) return `<before_you_write>\n${offer.only}\n</before_you_write>`;
     if (await this.#photoAskOpen()) lines.push("He asked to see you and there are photos for him: answer his ask with a photo (send_photo or send_ppv_pack, your words as its caption), called before any send_reply.");
-    else if (await this.#hotOpen()) lines.push("He is hot right now and your last offer is not sitting unopened: as soon as the chat turns hot we try to sell, so do it in this reply. Call send_photo kind paid first, before any send_reply, with a few words answering him as its caption (a fan who never paid: usually one single at $3-5; a buyer: at or above his level, and the first photo of a set, send_ppv_pack part one, is the better single when one fits, because the rest can follow). Words only if he is sad, cannot pay or is leaving.");
+    else if (await this.#hotOpen()) lines.push("He is hot right now and your last offer is not sitting unopened: as soon as the chat turns hot we try to sell, so do it in this reply. Call send_photo kind paid first, before any send_reply, with a few words answering him as its caption (a fan who never paid: usually one single at $3-5; a buyer: at or above his level). Words only if he is sad, cannot pay or is leaving.");
     else if (await this.#gettingToKnow())
       lines.push(`He arrived less than a day ago, has never paid and is only chatting: today is for engaging him, connecting and being close to him. No paid photo and no hint at one; answer him, ask about him, give him a piece of you, flirt lightly, ${paced ? "no free photo yet, words only" : "a free photo where it fits"}. The moment he asks to see you, gets hot or shows he means to pay, the small first unlock ($3-5) goes out in that reply (put his exact words in his_ask if the system missed them).`);
     else if (!this.vip) {
@@ -2751,6 +2752,10 @@ export class JobTools {
     // caption never claims it is exactly what he asked for.
     const covered = pool && (args.nude === true || wants.length) ? askCovered(pool, kind, history, buyer, args.nude === true, wants, args.level) : null;
     const missed = covered && (!covered.nude || !covered.wants) ? (!covered.nude ? "fully nude" : wants.join(", ")) : "";
+    if (pool && kind === "paid" && history.paidBefore) {
+      const last = lastLevel(pool, messages, fanUuid);
+      history.lastTier = last ? Math.max(last.gift ?? last.tier, 2) : null;
+    }
     const photo = pool && pickPhoto(pool, kind, history, args.nude === true, this.random, buyer, wants, args.level);
     if (!photo)
       return refuse(
