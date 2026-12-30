@@ -182,7 +182,9 @@ export function createApi(token, base = process.env.FAN_API_URL || "https://api.
     /** True while the message list lacks something the chat list already shows for this fan (or, without a fan, for anyone read so far). */
     isBehind: (fanUuid) => (fanUuid ? !!live.get(fanUuid)?.tail.length : [...live.values()].some((st) => st.tail.length)),
     /** What the list lacks now, newest first (kept for the next job, see withUnseen in chat.mjs). */
-    unseen: (fanUuid) => live.get(fanUuid)?.tail ?? [],
+    // 31 Dec 2026 (vivid-prawn-53 waited 15 minutes): a line just sent sits at the end of the tail, and withUnseen cuts from the end when
+    // the note is full, so her newest line was lost and the next jobs waited for it. Sorted here, the oldest lines go first.
+    unseen: (fanUuid) => [...(live.get(fanUuid)?.tail ?? [])].sort((x, y) => timeOf(y) - timeOf(x)),
     /** Adds lines an earlier job sent or read that the list may still lack; returns the newest page with them. */
     carry(fanUuid, messages, lines) {
       const st = liveState(fanUuid);
