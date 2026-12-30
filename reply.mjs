@@ -9,7 +9,7 @@ import { classifyPhoto, fanPhotoMessages, postLines } from "./fan/vision.mjs";
 import { startToolServer } from "./fan/mcp.mjs";
 import { translateHis, addEnglish, withEnglish } from "./fan/translate.mjs";
 import { JobTools, RESEARCH_TOOLS, toolsFor, conversationHot, oldChat, pacedTime } from "./fan/tools.mjs";
-import { postBuyRetry, rescueDue, salesHistory, saysCannotBuy, saysWontPay } from "./fan/sales.mjs";
+import { postBuyRetry, rescueDue, salesHistory, saysCannotBuy, saysWontPay, talksCrypto } from "./fan/sales.mjs";
 import { thanksText, THANKS_RE } from "./fan/thanks.mjs";
 
 const { JOB_ID, WORKER_URL, JOB_SECRET } = process.env;
@@ -114,6 +114,14 @@ if (jobRes.status === 404) {
     await post("", { done: true, followUp: true, ...tools.report() });
   }
 
+  // Owner, 30 Dec 2026: nothing is sent; he is on "cryp", his chat stays unread and she is told.
+  async function cryptoStop(listed, waits) {
+    if (!listed) await api.addToList(job.crypListUuid, [fanUuid]);
+    if (waits) await api.markChatUnread(fanUuid).catch(() => {});
+    console.log("nothing sent: crypto, the owner's");
+    await post("", { done: true, skipped: "answered", ...(waits ? { alerts: [{ kind: "needs_person", reason: "crypto: not answered, yours" }] } : {}) });
+  }
+
   async function reply() {
     // Owner, 4 Nov 2026: a creator account is never answered as a fan. Owner, 19 Dec 2026: unless that account has bought from her (job.buyer).
     // 9 Dec 2026 (reply in 0-30 s): his chat row, notes and messages are read at the same time, not one after another.
@@ -126,7 +134,15 @@ if (jobRes.status === 404) {
     if (!job.research && !job.buyer && (await api.isCreator(fanUuid).catch(() => false)) && !(await api.isSubscriber(fanUuid).catch(() => false)) && !(await api.isFollower(fanUuid).catch(() => false))) return void (await post("", { done: true, skipped: "creator", creator: true }));
     // 29 Dec 2026 (a creator account on "ignore" was still answered): the sweep builds the Worker's ignore list from non-creator chats
     // only, so his own chat row is checked before any reply. A failed read fails the job: nobody is answered unchecked.
-    if (!job.research && job.ignoreListUuid && (await api.fanLists(fanUuid)).includes(job.ignoreListUuid)) return void (console.log("nothing sent: on the ignore list"), await post("", { done: true, skipped: "answered" }));
+    const lists = !job.research && (job.ignoreListUuid || job.crypListUuid) ? await api.fanLists(fanUuid) : [];
+    if (!job.research && job.ignoreListUuid && lists.includes(job.ignoreListUuid)) return void (console.log("nothing sent: on the ignore list"), await post("", { done: true, skipped: "answered" }));
+    // Owner, 30 Dec 2026: a fan on the list "cryp" is never answered; what he writes is only reported. A crypto word puts him there.
+    if (!job.research && job.crypListUuid) {
+      const listed = lists.includes(job.crypListUuid);
+      const list = await messagesP;
+      const waits = needsReply(list, fanUuid);
+      if (listed || (waits && talksCrypto(newFanMessages(list, fanUuid)))) return void (await cryptoStop(listed, waits));
+    }
     // Owner, 27 Dec 2026: a chat stopped because the bot's answer about who is replying was not sent stays hers until she has
     // typed to him herself after the stop; then the line is removed and the bot answers again.
     // Owner, 28 Dec 2026: he also comes off the list "realna" once she has answered him.
@@ -169,6 +185,7 @@ if (jobRes.status === 404) {
       const asked = await translateHis(messages, fanUuid, english);
       if (asked) console.log(`translated: ${english.size} of ${asked} lines in ${Date.now() - from} ms`);
       messages = addEnglish(messages, english);
+      if (!job.research && job.crypListUuid && talksCrypto(newFanMessages(messages, fanUuid))) return void (await cryptoStop(false, true));
     }
     const personal = messages.filter((m) => !isAutomatedOrBroadcast(m) && m.text);
     const lastReplyIndex = personal.findIndex((m) => m.sender.uuid !== fanUuid);
@@ -384,6 +401,7 @@ if (jobRes.status === 404) {
       realnaListUuid: job.realnaListUuid,
       unsureListUuid: job.unsureListUuid,
       strangeListUuid: job.strangeListUuid,
+      crypListUuid: job.crypListUuid,
       gate: async () => {
         try {
           const res = await post("/may-send", {});

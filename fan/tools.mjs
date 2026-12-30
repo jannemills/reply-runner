@@ -256,6 +256,12 @@ export const TOOLS = [
     inputSchema: { type: "object", properties: { reason: { type: "string", description: "What is strange, in a few words, no chat text." } }, required: ["reason"], additionalProperties: false },
   },
   {
+    name: "stop_crypto",
+    description:
+      "Owner's rule: he asks how to pay her or send her money outside this site with crypto or a coin, asks for a wallet, or offers or asks for any crypto in other words. Nothing is sent, he goes to her list and she answers him herself. Buyers and VIPs too. Not for a price in dollars or a card payment here.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
     name: "stop_non_buyer",
     description:
       "Stop answering him because you have tried everything and judge he will never buy. Sends nothing; the owner is told. He is answered again as soon as he pays anything. Refused if he ever bought content or tipped (a subscription alone does not count) and until he has had enough paid offers over enough days; the result says why. With asked_to_stop (he told her to stop writing or selling) there is no minimum of offers or days; the same with cannot_pay (he says he has no way to pay at all) and with wont_buy (he says plainly that he will not buy, pay, unlock or ever add a card). He then goes on the ignore list.",
@@ -870,7 +876,7 @@ export class JobTools {
    * @param {string=} o.ignoreListUuid
    * @param {() => Promise<{ok: boolean, reason?: string}>} o.gate asks the Worker whether sending is still allowed (pause, daily cap)
    */
-  constructor({ api, fanUuid, newestUuid, followUp, retryOffer, freeHook, thanks, tipGift, noSale, noOffers, askOnly, freePpv, vip, trimChat, research, voice, speakFn, sendAt, rules, usaListUuid, ignoreListUuid, realnaListUuid, unsureListUuid, strangeListUuid, gate, lines, sleep, now, random, identityReply, reviewIntent, reviewDraft }) {
+  constructor({ api, fanUuid, newestUuid, followUp, retryOffer, freeHook, thanks, tipGift, noSale, noOffers, askOnly, freePpv, vip, trimChat, research, voice, speakFn, sendAt, rules, usaListUuid, ignoreListUuid, realnaListUuid, unsureListUuid, strangeListUuid, crypListUuid, gate, lines, sleep, now, random, identityReply, reviewIntent, reviewDraft }) {
     // fv-17 check, 28 Nov 2026: the same sentence went to several fans within hours. lines.check(hashes) says whether one of these
     // six-word runs went to any fan in the last 48 h; lines.add(hashes) records a sent reply. Only hashes leave the runner, never text.
     this.lines = lines ?? null;
@@ -901,6 +907,7 @@ export class JobTools {
     this.realnaListUuid = realnaListUuid;
     this.unsureListUuid = unsureListUuid;
     this.strangeListUuid = strangeListUuid;
+    this.crypListUuid = crypListUuid;
     this.gate = gate;
     this.identityReply = identityReply;
     this.reviewIntent = reviewIntent;
@@ -927,7 +934,8 @@ export class JobTools {
   async #call(name, args) {
     if (this.research && !RESEARCH_TOOLS.some((t) => t.name === name)) return refuse("Not available in this chat.");
     if (this.notBuying && name.startsWith("send_")) return refuse("You stopped answering him. Send nothing.");
-    if (name.startsWith("send_") || ["hand_over", "stop_chat", "stop_non_buyer", "stop_trickster", "stop_unsure", "stop_strange"].includes(name)) this.acted = true;
+    if (this.cryptoHeld && name.startsWith("send_")) return refuse("He is on her list now. Send nothing.");
+    if (name.startsWith("send_") || ["hand_over", "stop_chat", "stop_non_buyer", "stop_trickster", "stop_unsure", "stop_strange", "stop_crypto"].includes(name)) this.acted = true;
     if (["send_photo", "send_ppv_pack", "send_moment_photos", "send_selfie"].includes(name)) this.photoTried = true;
     if (name === "send_ppv_pack" || (name === "send_photo" && args.kind === "paid")) this.paidTried = true;
     switch (name) {
@@ -1068,6 +1076,12 @@ export class JobTools {
         return ok("Chat stopped.");
       case "stop_unsure":
         return this.#stopUnsure(args.his_words);
+      case "stop_crypto":
+        if (this.crypListUuid) await this.api.addToList(this.crypListUuid, [this.fanUuid]);
+        await this.api.markChatUnread(this.fanUuid).catch(() => {});
+        this.cryptoHeld = true;
+        this.alerts.push({ kind: "needs_person", reason: "crypto: not answered, yours" });
+        return ok("He is on her list now. Send nothing.");
       case "stop_strange":
         return this.#stopStrange(args.reason);
       case "stop_trickster": {

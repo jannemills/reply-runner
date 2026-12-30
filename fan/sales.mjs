@@ -860,3 +860,9 @@ export function tipInvites(newestFirst, fanUuid) {
 }
 /** He has sent a tip in this chat. */
 export const hasTipped = (newestFirst, fanUuid) => newestFirst.some((m) => m.sender?.uuid === fanUuid && m.type === "TIP");
+
+// Owner, 30 Dec 2026: crypto talk ("btc, sol, solana, etherium, eth, usdt, usd, tether" and the like) is never answered by the bot: he
+// goes to the list "cryp" and she is told. "sol" and "usd" are ordinary words too, so they count only next to paying her that way.
+const CRYPTO = /crypto|cripto|kripto|крипт|bit ?coin|биткои|биткој|биткой|\b(?:btc|usdt|usdc|eth|trc-?20|erc-?20|bnb|xrp)\b|\btether\b|\beth?erium\b|\bethereum\b|\bsolana\b|\b(?:doge|lite)coin\b|\bbinance\b|\bcoinbase\b|\bmeta ?mask\b|\btrust wallet\b|\bwallet address\b|\b(?:your|ur) [vw]allet\b/i;
+const PAY_SOL_USD = /\b(?:pay|send|transfer|deposit|top[ -]?up)\b[^.?!\n]{0,40}\b(?:in|with|via|by|through|you|u) (?:sol|usd)\b|\b(?:sol|usd) (?:wallet|address)\b/i;
+export const talksCrypto = (text) => CRYPTO.test(text ?? "") || PAY_SOL_USD.test(text ?? "");
