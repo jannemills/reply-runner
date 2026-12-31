@@ -260,7 +260,7 @@ export const TOOLS = [
   {
     name: "stop_crypto",
     description:
-      "Owner's rule: he asks how to pay her or send her money outside this site with crypto or a coin, asks for a wallet, or offers or asks for any crypto in other words. Nothing is sent, he goes to her list and she answers him herself. Buyers and VIPs too. Not for a price in dollars or a card payment here.",
+      "Owner's rule: he asks how to pay her or send her money outside this site with crypto or a coin, asks for a wallet, or offers her any crypto in other words. Nothing is sent, he goes to her list and she answers him herself. Buyers and VIPs too. Not for a price in dollars or a card payment here, and not when crypto is only his topic (his investments, studies, trading, the news): answer that like any other topic, with interest in him and no investment advice.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
   {
@@ -892,7 +892,7 @@ export class JobTools {
    * @param {string=} o.ignoreListUuid
    * @param {() => Promise<{ok: boolean, reason?: string}>} o.gate asks the Worker whether sending is still allowed (pause, daily cap)
    */
-  constructor({ api, fanUuid, newestUuid, followUp, retryOffer, freeHook, thanks, tipGift, noSale, noOffers, askOnly, freePpv, vip, trimChat, research, voice, speakFn, sendAt, rules, usaListUuid, ignoreListUuid, realnaListUuid, unsureListUuid, strangeListUuid, crypListUuid, gate, lines, sleep, now, random, identityReply, reviewIntent, reviewDraft }) {
+  constructor({ api, fanUuid, newestUuid, followUp, retryOffer, freeHook, thanks, tipGift, noSale, noOffers, askOnly, freePpv, vip, trimChat, research, voice, speakFn, sendAt, rules, usaListUuid, ignoreListUuid, realnaListUuid, unsureListUuid, strangeListUuid, crypListUuid, gate, lines, sleep, now, random, identityReply, reviewIntent, reviewDraft, paysCrypto }) {
     // fv-17 check, 28 Nov 2026: the same sentence went to several fans within hours. lines.check(hashes) says whether one of these
     // six-word runs went to any fan in the last 48 h; lines.add(hashes) records a sent reply. Only hashes leave the runner, never text.
     this.lines = lines ?? null;
@@ -928,6 +928,7 @@ export class JobTools {
     this.identityReply = identityReply;
     this.reviewIntent = reviewIntent;
     this.reviewDraft = reviewDraft;
+    this.paysCrypto = paysCrypto;
     this.reviewedDrafts = new Set();
     this.sleep = sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
     this.now = now ?? (() => Date.now());
@@ -1098,6 +1099,9 @@ export class JobTools {
       case "stop_unsure":
         return this.#stopUnsure(args.his_words);
       case "stop_crypto":
+        // Owner, 31 Dec 2026: crypto as a topic never stops a chat; the second look agrees before he is listed.
+        if (this.paysCrypto && (await this.api.fetchMessages(this.fanUuid).then(this.paysCrypto).catch(() => undefined)) === false)
+          return refuse("Not stopped: crypto is only his topic, he does not want to pay with it. Answer what he said in a normal reply, no investment advice.");
         if (this.crypListUuid) await this.api.addToList(this.crypListUuid, [this.fanUuid]);
         await this.api.markChatUnread(this.fanUuid).catch(() => {});
         this.cryptoHeld = true;

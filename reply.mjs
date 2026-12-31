@@ -4,6 +4,7 @@
 import { createApi } from "./fan/api.mjs";
 import { FALLBACK, runAgent, runFilter } from "./fan/claude.mjs";
 import { CONTINUITY_GUIDANCE, createAuthorshipReview } from "./fan/authorship.mjs";
+import { createCryptoReview } from "./fan/crypto-talk.mjs";
 import { strangeTested, answeredSince, cameBackAt, freePhotoSince, herLastTypedAt, ownerAnswered, formatChat, isHandedOver, ownerHoldAt, withoutOwnerHold, justJoined, lowSignalKind, needsReply, newCreatorMessages, newFanMessages, newestPersonal, reactedTo, researchNeedsReply, splitNotes, stillNewest, unansweredRuns, quietStarter, isIcebreaker, isEarlyChat, FAST_MODEL, styleRut, followerOnly, asksIfAI, withOwnerHold, belgradeNow, isAutomatedOrBroadcast, unseenFrom, withUnseen } from "./fan/chat.mjs";
 import { classifyPhoto, fanPhotoMessages, postLines } from "./fan/vision.mjs";
 import { startToolServer } from "./fan/mcp.mjs";
@@ -60,6 +61,7 @@ if (jobRes.status === 404) {
   console.log(`trigger: ${job.via ?? "unknown"}; research: ${job.research ? "yes" : "no"}; fan id format: ${/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(String(fanUuid)) ? "uuid" : "not a uuid"}`);
   const english = new Map(); // his lines that are not English, translated for the checks (translate.mjs)
   const api = withEnglish(createApi(job.token, undefined, job.vault), english);
+  const paysCrypto = createCryptoReview(fanUuid); // owner, 31 Dec 2026: crypto as a topic is ordinary talk, only paying with it stops
   try {
     await reply();
   } catch (err) {
@@ -136,12 +138,13 @@ if (jobRes.status === 404) {
     // only, so his own chat row is checked before any reply. A failed read fails the job: nobody is answered unchecked.
     const lists = !job.research && (job.ignoreListUuid || job.crypListUuid) ? await api.fanLists(fanUuid) : [];
     if (!job.research && job.ignoreListUuid && lists.includes(job.ignoreListUuid)) return void (console.log("nothing sent: on the ignore list"), await post("", { done: true, skipped: "answered" }));
-    // Owner, 30 Dec 2026: a fan on the list "cryp" is never answered; what he writes is only reported. A crypto word puts him there.
+    // Owner, 30 Dec 2026: a fan on the list "cryp" is never answered; what he writes is only reported. Wanting to pay
+    // with crypto puts him there; a coin word alone only asks for the check (31 Dec 2026).
     if (!job.research && job.crypListUuid) {
       const listed = lists.includes(job.crypListUuid);
       const list = await messagesP;
       const waits = needsReply(list, fanUuid);
-      if (listed || (waits && talksCrypto(newFanMessages(list, fanUuid)))) return void (await cryptoStop(listed, waits));
+      if (listed || (waits && talksCrypto(newFanMessages(list, fanUuid)) && (await paysCrypto(list)))) return void (await cryptoStop(listed, waits));
     }
     // Owner, 27 Dec 2026: a chat stopped because the bot's answer about who is replying was not sent stays hers until she has
     // typed to him herself after the stop; then the line is removed and the bot answers again.
@@ -185,7 +188,7 @@ if (jobRes.status === 404) {
       const asked = await translateHis(messages, fanUuid, english);
       if (asked) console.log(`translated: ${english.size} of ${asked} lines in ${Date.now() - from} ms`);
       messages = addEnglish(messages, english);
-      if (!job.research && job.crypListUuid && talksCrypto(newFanMessages(messages, fanUuid))) return void (await cryptoStop(false, true));
+      if (!job.research && job.crypListUuid && talksCrypto(newFanMessages(messages, fanUuid)) && (await paysCrypto(messages))) return void (await cryptoStop(false, true));
     }
     const personal = messages.filter((m) => !isAutomatedOrBroadcast(m) && m.text);
     const lastReplyIndex = personal.findIndex((m) => m.sender.uuid !== fanUuid);
@@ -395,6 +398,7 @@ if (jobRes.status === 404) {
       identityReply: agent.identityReply,
       reviewIntent,
       reviewDraft,
+      paysCrypto,
       rules: job.rules,
       usaListUuid: job.usaListUuid,
       ignoreListUuid: job.ignoreListUuid,
